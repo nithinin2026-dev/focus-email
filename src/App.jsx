@@ -403,46 +403,24 @@ function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
   const doneIdsToday=new Set(habitLogs.filter(l=>l.date===todayK).map(l=>l.habit_id));
   const totalHabits=habits.length;
   const doneHabits=habits.filter(h=>doneIdsToday.has(h.id)).length;
-  const remaining=totalHabits-doneHabits;
 
   return(<div style={{fontFamily:F}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,gap:10,flexWrap:"wrap"}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:600}}>🔥 Habit Streaks</div><button onClick={()=>setShowAdd(!showAdd)} style={{padding:"10px 18px",border:`2px solid ${T.bd3}`,background:showAdd?"transparent":T.btn,color:showAdd?T.tx:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer"}}>{showAdd?"✕":"+ New Habit"}</button></div>
 
-    {/* ── LOCK / UNLOCK BANNER ── */}
-    {locked ? (
-      <div style={{background:T.rR,border:`2px solid ${T.rRB}`,borderRadius:12,padding:mob?"14px":"16px 20px",marginBottom:20,fontFamily:F}}>
-        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
-          <span style={{fontSize:18}}>🔒</span>
-          <span style={{fontSize:mob?13:15,fontWeight:800,color:T.tx}}>
-            {totalHabits===0?"Create a habit to begin":"App locked"}
-          </span>
+    {/* ── LOCK PROGRESS BAR ── */}
+    {locked && totalHabits>0 && (
+      <div style={{background:T.rR,border:`2px solid ${T.rRB}`,borderRadius:12,padding:mob?"12px":"14px 18px",marginBottom:20,fontFamily:F}}>
+        <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}>
+          <div style={{height:"100%",width:`${Math.round(doneHabits/totalHabits*100)}%`,background:"#2A9D8F",borderRadius:3,transition:"width 0.4s ease"}}/>
         </div>
-        <div style={{fontSize:12,color:T.tx2,fontWeight:600,lineHeight:1.55,marginBottom:totalHabits>0?10:0}}>
-          {totalHabits===0
-            ? "Add your first habit below. Tick every habit for the day to unlock the rest of Focus Maxing."
-            : `Finish all ${totalHabits} habits today to unlock everything — ${remaining} left.`}
+        <div style={{fontSize:11,fontWeight:800,color:"#2A9D8F",marginTop:6,letterSpacing:"0.04em"}}>
+          {doneHabits}/{totalHabits} done
         </div>
-        {totalHabits>0&&(
-          <>
-            <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}>
-              <div style={{height:"100%",width:`${Math.round(doneHabits/totalHabits*100)}%`,background:"#2A9D8F",borderRadius:3,transition:"width 0.4s ease"}}/>
-            </div>
-            <div style={{fontSize:11,fontWeight:800,color:"#2A9D8F",marginTop:6,letterSpacing:"0.04em"}}>
-              {doneHabits}/{totalHabits} done
-            </div>
-          </>
-        )}
-      </div>
-    ) : (
-      <div style={{background:T.rG,border:`2px solid ${T.rGB}`,borderRadius:12,padding:mob?"12px 16px":"14px 20px",marginBottom:20,display:"flex",alignItems:"center",gap:10,fontFamily:F}}>
-        <span style={{fontSize:18}}>🎉</span>
-        <span style={{fontSize:mob?12:13,fontWeight:800,color:"#2A9D8F"}}>All habits complete — everything unlocked. Go get it.</span>
       </div>
     )}
 
     {showAdd&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?16:20,marginBottom:24,border:`1px solid ${T.bd}`}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.12em",color:T.tx3,fontWeight:600,marginBottom:14}}>Create New Habit</div><div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12,flexWrap:"wrap"}}><div style={{width:56,height:56,border:`2px solid ${T.bd3}`,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0}}>{nIcon}</div><input value={nName} onChange={e=>setNName(e.target.value)} placeholder="Habit name" style={{...iStyle,flex:1,minWidth:180}}/></div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginBottom:6,textTransform:"uppercase",letterSpacing:"0.1em"}}>Icon</div><div style={{display:"grid",gridTemplateColumns:mob?"repeat(8, 1fr)":"repeat(15, 1fr)",gap:4,marginBottom:14}}>{HABIT_ICONS.map(ic=>(<button key={ic} onClick={()=>setNIcon(ic)} style={{aspectRatio:"1",border:`2px solid ${nIcon===ic?T.bd3:T.bd}`,background:nIcon===ic?T.bg3:"transparent",cursor:"pointer",fontSize:18,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>{ic}</button>))}</div><div style={{display:"flex",flexDirection:"column",gap:4,marginBottom:14}}><label style={{fontSize:10,color:T.tx3,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.1em"}}>Start Date</label><input value={nStart} onChange={e=>setNStart(e.target.value)} type="date" style={iStyle}/></div><button onClick={addHabit} style={{padding:"10px 28px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer",letterSpacing:"0.06em",textTransform:"uppercase"}}>Create Habit</button></div>)}{habits.length===0&&!showAdd&&(<div style={{textAlign:"center",padding:"60px 20px",color:T.tx4,fontSize:14}}><div style={{fontSize:48,marginBottom:16}}>🔥</div><div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No habits yet</div></div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,border:`1px solid ${T.bd}`,overflow:"hidden",marginBottom:24}}>{habits.map((habit,idx)=>{const s=getHabitStats(habit);return(<div key={habit.id} style={{display:"flex",alignItems:"center",gap:mob?8:12,padding:mob?"10px 12px":"12px 16px",borderBottom:idx<habits.length-1?`1px solid ${T.bd}`:"none"}}><div style={{fontSize:22,flexShrink:0,width:28,textAlign:"center"}}>{habit.icon}</div><div style={{flex:1,minWidth:0}}><div style={{fontSize:mob?13:14,fontWeight:700,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{habit.name}</div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginTop:1}}>{s.totalDone} days logged · best {s.best}</div></div><div style={{display:"flex",alignItems:"center",gap:2,flexShrink:0,minWidth:mob?38:44}}><span style={{fontSize:mob?13:15}}>{s.streak>0?"🔥":""}</span><span style={{fontSize:mob?14:16,fontWeight:800,color:s.streak>0?"#E63946":T.tx4}}>{s.streak}</span></div><button onClick={()=>toggleToday(habit.id)} style={{width:28,height:28,border:s.doneToday?"none":`2px solid ${T.bd2}`,background:s.doneToday?"#2A9D8F":"transparent",borderRadius:6,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:16,fontWeight:800,flexShrink:0,padding:0}}>{s.doneToday&&"✓"}</button></div>);})}</div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?14:20,border:`1px solid ${T.bd}`}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}><select value={calHabit} onChange={e=>setCalHabit(e.target.value)} style={{border:`2px solid ${T.bd3}`,padding:"6px 10px",fontSize:12,fontFamily:F,fontWeight:700,background:T.sel,color:T.tx,outline:"none",cursor:"pointer",borderRadius:4,maxWidth:mob?160:240}}><option value="__all__">All Habits</option>{habits.map(h=>(<option key={h.id} value={h.id}>{h.icon} {h.name}</option>))}</select><div style={{display:"flex",alignItems:"center",gap:10}}><button onClick={()=>shiftMonth(-1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>←</button><span style={{fontSize:12,fontWeight:700,color:T.tx,minWidth:120,textAlign:"center"}}>{monthLabel}</span><button onClick={()=>shiftMonth(1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>→</button></div></div><div style={{display:"flex",gap:16,marginBottom:14,fontSize:11,fontWeight:700,flexWrap:"wrap"}}><span style={{color:"#2A9D8F"}}>🔥 {calStats.fireDays} days</span><span style={{color:"#E63946"}}>⚡ {calStats.streak} streak</span><span style={{color:"#457B9D"}}>🏆 {calStats.best} best</span></div>{renderCalendar()}<div style={{display:"flex",gap:12,marginTop:12,fontSize:10,color:T.tx3,flexWrap:"wrap"}}><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:"#2A9D8F",borderRadius:2,display:"inline-block"}}/> Done</span><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:T.rR,borderRadius:2,display:"inline-block"}}/> Missed</span></div></div>)}</div>);
 }
-
 function GymPage({gymLogs,setGymLogs}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const[editKey,setEditKey]=useState(null);
