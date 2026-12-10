@@ -51,12 +51,10 @@ async function deleteGoalDB(id){await supabase.from("goals").delete().eq("id",id
 async function loadHabits(){const{data,error}=await supabase.from("habits").select("*").order("created_at",{ascending:true});if(error)return[];return data;}
 async function insertHabit(name,icon,startDate){
   const{data:{user},error:uErr}=await supabase.auth.getUser();
-   
   if(!user)return null;
   const{data,error}=await supabase.from("habits")
     .insert({user_id:user.id,name,icon,start_date:startDate})
     .select().single();
-   
   if(error)return null;
   return data;
 }
@@ -72,14 +70,9 @@ async function loadGymLogs(){
     .from("gym_logs")
     .select("*")
     .order("date",{ascending:false});
-
   if(error){
-     
     return [];
   }
-
-   
-
   return data.map(r=>({
     ...r,
     exercises: typeof r.exercises === "string"
@@ -158,12 +151,29 @@ function ThemeToggle({isDark,onToggle}){
   return(<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 4px",fontFamily:F}}><span style={{fontSize:12,fontWeight:600,color:isDark?"#aaa":"#666"}}>{isDark?"🌙 Dark":"☀️ Light"}</span><button onClick={onToggle} style={{width:44,height:24,borderRadius:12,border:"none",background:isDark?"#fff":"#000",position:"relative",cursor:"pointer",transition:"background 0.3s ease"}}><div style={{width:18,height:18,borderRadius:"50%",background:isDark?"#000":"#fff",position:"absolute",top:3,left:isDark?22:4,transition:"left 0.3s ease",boxShadow:"0 1px 3px rgba(0,0,0,0.2)"}}/></button></div>);
 }
 
-function TopNavBar({sessions,streak,onMenuClick}){
+function TopNavBar({sessions,streak,onMenuClick,locked}){
   const T=useT();const[visible,setVisible]=useState(true);const lastY=useRef(0);const w=useWindowWidth();const mob=w<480;
   useEffect(()=>{const h=()=>{const y=window.scrollY;if(y>lastY.current&&y>60)setVisible(false);else setVisible(true);lastY.current=y;};window.addEventListener("scroll",h,{passive:true});return()=>window.removeEventListener("scroll",h);},[]);
-   const dt=getDayTotals(sessions);const mx=Object.values(dt).length>0?Math.max(...Object.values(dt)):0;
+  const dt=getDayTotals(sessions);const mx=Object.values(dt).length>0?Math.max(...Object.values(dt)):0;
+
+  const barStyle={position:"fixed",top:0,left:0,right:0,zIndex:1000,background:T.nav,borderBottom:`1px solid ${T.bd}`,transform:visible?"translateY(0)":"translateY(-100%)",transition:"transform 0.35s ease",padding:mob?"8px 10px":"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",fontFamily:F,boxShadow:visible?T.navSh:"none"};
+
+  /* ── LOCKED BAR ── */
+  if(locked){
+    return(
+      <div style={barStyle}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <span style={{fontSize:mob?14:16}}>🔒</span>
+          <span style={{fontSize:mob?12:14,fontWeight:800,color:T.tx,letterSpacing:"-0.01em"}}>Focus Maxing</span>
+        </div>
+        <span style={{fontSize:mob?9:10,fontWeight:800,letterSpacing:"0.12em",textTransform:"uppercase",color:"#E63946"}}>Habits locked</span>
+      </div>
+    );
+  }
+
+  /* ── UNLOCKED BAR (original) ── */
   return(
-    <div style={{position:"fixed",top:0,left:0,right:0,zIndex:1000,background:T.nav,borderBottom:`1px solid ${T.bd}`,transform:visible?"translateY(0)":"translateY(-100%)",transition:"transform 0.35s ease",padding:mob?"8px 10px":"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",fontFamily:F,boxShadow:visible?T.navSh:"none"}}>
+    <div style={barStyle}>
       <div style={{display:"flex",alignItems:"center",gap:mob?6:10}}>
         <button onClick={onMenuClick} style={{border:"none",background:"none",cursor:"pointer",padding:4,display:"flex",alignItems:"center",justifyContent:"center"}}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={T.tx} strokeWidth="2.5" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
@@ -172,17 +182,18 @@ function TopNavBar({sessions,streak,onMenuClick}){
       </div>
       {!mob&&(<div style={{flex:1,textAlign:"center",fontSize:13,fontWeight:700,color:T.tx2,fontStyle:"italic",padding:"0 12px"}}>"Flow State is Fragile"</div>)}
       <div style={{display:"flex",alignItems:"center",gap:5,background:streak>0?T.btn:T.bg3,color:streak>0?T.btnT:T.tx3,padding:mob?"5px 10px":"6px 14px",borderRadius:30,fontSize:mob?12:13,fontWeight:700}}>
-      <span style={{fontSize:mob?14:16}}>{streak>0?"🔥":"○"}</span>
-      <span>{streak}</span>
-      <span style={{fontWeight:400,fontSize:mob?8:10,opacity:0.8}}>{streak===1?"day":"days"}</span>
-    </div>
+        <span style={{fontSize:mob?14:16}}>{streak>0?"🔥":"○"}</span>
+        <span>{streak}</span>
+        <span style={{fontWeight:400,fontSize:mob?8:10,opacity:0.8}}>{streak===1?"day":"days"}</span>
+      </div>
     </div>
   );
 }
 
-function Sidebar({open,onClose,page,setPage,sessions,onLogout,isDark,onToggleTheme,dailyStatus}){
+function Sidebar({open,onClose,page,setPage,sessions,onLogout,isDark,onToggleTheme,dailyStatus,locked}){
   const T=useT();
-   const items=[
+  if(locked) return null;
+  const items=[
   {key:PAGES.HABITS,label:"Habits",icon:"🔥",ok:dailyStatus.habitsOk},
   {key:PAGES.NOTES,label:"Notes",icon:"📝",ok:true},
   {key:PAGES.GYM,label:"Gym",icon:"🏋️",ok:dailyStatus.gymOk},
@@ -369,7 +380,7 @@ const logSession=async()=>{
 }
 
 const HABIT_ICONS=["🎯","📚","💪","🏃","🧘","💧","🥗","😴","☕","🧠","✍️","🎨","🎵","💻","🌱","⚡","🔥","🌟","📖","🏋️","🚴","🧗","🏊","🧹","📝","🎧","🌞","🙏","💰","📅"];
-function HabitsPage({habits,setHabits,habitLogs,setHabitLogs}){
+function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const[showAdd,setShowAdd]=useState(false);
   const[nName,setNName]=useState("");const[nIcon,setNIcon]=useState("🎯");const[nStart,setNStart]=useState(todayStr());
@@ -386,7 +397,50 @@ function HabitsPage({habits,setHabits,habitLogs,setHabitLogs}){
   const monthLabel=new Date(calMonth.y,calMonth.m).toLocaleDateString("en-US",{month:"long",year:"numeric"});
   const iStyle={border:`2px solid ${T.bd3}`,padding:"10px 14px",fontSize:14,fontFamily:F,background:"transparent",outline:"none",boxSizing:"border-box",color:T.tx};
   const calStats=(()=>{if(calHabit==="__all__"){const s=getAllHabitsStats();return{fireDays:s.completedDates.size,streak:s.streak,best:s.best};}const h=habits.find(hh=>hh.id===calHabit);if(!h)return{fireDays:0,streak:0,best:0};const s=getHabitStats(h);return{fireDays:s.totalDone,streak:s.streak,best:s.best};})();
-  return(<div style={{fontFamily:F}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,gap:10,flexWrap:"wrap"}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:600}}>🔥 Habit Streaks</div><button onClick={()=>setShowAdd(!showAdd)} style={{padding:"10px 18px",border:`2px solid ${T.bd3}`,background:showAdd?"transparent":T.btn,color:showAdd?T.tx:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer"}}>{showAdd?"✕":"+ New Habit"}</button></div>{showAdd&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?16:20,marginBottom:24,border:`1px solid ${T.bd}`}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.12em",color:T.tx3,fontWeight:600,marginBottom:14}}>Create New Habit</div><div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12,flexWrap:"wrap"}}><div style={{width:56,height:56,border:`2px solid ${T.bd3}`,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0}}>{nIcon}</div><input value={nName} onChange={e=>setNName(e.target.value)} placeholder="Habit name" style={{...iStyle,flex:1,minWidth:180}}/></div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginBottom:6,textTransform:"uppercase",letterSpacing:"0.1em"}}>Icon</div><div style={{display:"grid",gridTemplateColumns:mob?"repeat(8, 1fr)":"repeat(15, 1fr)",gap:4,marginBottom:14}}>{HABIT_ICONS.map(ic=>(<button key={ic} onClick={()=>setNIcon(ic)} style={{aspectRatio:"1",border:`2px solid ${nIcon===ic?T.bd3:T.bd}`,background:nIcon===ic?T.bg3:"transparent",cursor:"pointer",fontSize:18,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>{ic}</button>))}</div><div style={{display:"flex",flexDirection:"column",gap:4,marginBottom:14}}><label style={{fontSize:10,color:T.tx3,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.1em"}}>Start Date</label><input value={nStart} onChange={e=>setNStart(e.target.value)} type="date" style={iStyle}/></div><button onClick={addHabit} style={{padding:"10px 28px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer",letterSpacing:"0.06em",textTransform:"uppercase"}}>Create Habit</button></div>)}{habits.length===0&&!showAdd&&(<div style={{textAlign:"center",padding:"60px 20px",color:T.tx4,fontSize:14}}><div style={{fontSize:48,marginBottom:16}}>🔥</div><div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No habits yet</div></div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,border:`1px solid ${T.bd}`,overflow:"hidden",marginBottom:24}}>{habits.map((habit,idx)=>{const s=getHabitStats(habit);return(<div key={habit.id} style={{display:"flex",alignItems:"center",gap:mob?8:12,padding:mob?"10px 12px":"12px 16px",borderBottom:idx<habits.length-1?`1px solid ${T.bd}`:"none"}}><div style={{fontSize:22,flexShrink:0,width:28,textAlign:"center"}}>{habit.icon}</div><div style={{flex:1,minWidth:0}}><div style={{fontSize:mob?13:14,fontWeight:700,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{habit.name}</div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginTop:1}}>{s.totalDone} days logged · best {s.best}</div></div><div style={{display:"flex",alignItems:"center",gap:2,flexShrink:0,minWidth:mob?38:44}}><span style={{fontSize:mob?13:15}}>{s.streak>0?"🔥":""}</span><span style={{fontSize:mob?14:16,fontWeight:800,color:s.streak>0?"#E63946":T.tx4}}>{s.streak}</span></div><button onClick={()=>toggleToday(habit.id)} style={{width:28,height:28,border:s.doneToday?"none":`2px solid ${T.bd2}`,background:s.doneToday?"#2A9D8F":"transparent",borderRadius:6,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:16,fontWeight:800,flexShrink:0,padding:0}}>{s.doneToday&&"✓"}</button></div>);})}</div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?14:20,border:`1px solid ${T.bd}`}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}><select value={calHabit} onChange={e=>setCalHabit(e.target.value)} style={{border:`2px solid ${T.bd3}`,padding:"6px 10px",fontSize:12,fontFamily:F,fontWeight:700,background:T.sel,color:T.tx,outline:"none",cursor:"pointer",borderRadius:4,maxWidth:mob?160:240}}><option value="__all__">All Habits</option>{habits.map(h=>(<option key={h.id} value={h.id}>{h.icon} {h.name}</option>))}</select><div style={{display:"flex",alignItems:"center",gap:10}}><button onClick={()=>shiftMonth(-1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>←</button><span style={{fontSize:12,fontWeight:700,color:T.tx,minWidth:120,textAlign:"center"}}>{monthLabel}</span><button onClick={()=>shiftMonth(1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>→</button></div></div><div style={{display:"flex",gap:16,marginBottom:14,fontSize:11,fontWeight:700,flexWrap:"wrap"}}><span style={{color:"#2A9D8F"}}>🔥 {calStats.fireDays} days</span><span style={{color:"#E63946"}}>⚡ {calStats.streak} streak</span><span style={{color:"#457B9D"}}>🏆 {calStats.best} best</span></div>{renderCalendar()}<div style={{display:"flex",gap:12,marginTop:12,fontSize:10,color:T.tx3,flexWrap:"wrap"}}><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:"#2A9D8F",borderRadius:2,display:"inline-block"}}/> Done</span><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:T.rR,borderRadius:2,display:"inline-block"}}/> Missed</span></div></div>)}</div>);
+
+  // ── LOCK COUNTERS ──
+  const todayK=todayStr();
+  const doneIdsToday=new Set(habitLogs.filter(l=>l.date===todayK).map(l=>l.habit_id));
+  const totalHabits=habits.length;
+  const doneHabits=habits.filter(h=>doneIdsToday.has(h.id)).length;
+  const remaining=totalHabits-doneHabits;
+
+  return(<div style={{fontFamily:F}}>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,gap:10,flexWrap:"wrap"}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:600}}>🔥 Habit Streaks</div><button onClick={()=>setShowAdd(!showAdd)} style={{padding:"10px 18px",border:`2px solid ${T.bd3}`,background:showAdd?"transparent":T.btn,color:showAdd?T.tx:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer"}}>{showAdd?"✕":"+ New Habit"}</button></div>
+
+    {/* ── LOCK / UNLOCK BANNER ── */}
+    {locked ? (
+      <div style={{background:T.rR,border:`2px solid ${T.rRB}`,borderRadius:12,padding:mob?"14px":"16px 20px",marginBottom:20,fontFamily:F}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+          <span style={{fontSize:18}}>🔒</span>
+          <span style={{fontSize:mob?13:15,fontWeight:800,color:T.tx}}>
+            {totalHabits===0?"Create a habit to begin":"App locked"}
+          </span>
+        </div>
+        <div style={{fontSize:12,color:T.tx2,fontWeight:600,lineHeight:1.55,marginBottom:totalHabits>0?10:0}}>
+          {totalHabits===0
+            ? "Add your first habit below. Tick every habit for the day to unlock the rest of Focus Maxing."
+            : `Finish all ${totalHabits} habits today to unlock everything — ${remaining} left.`}
+        </div>
+        {totalHabits>0&&(
+          <>
+            <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}>
+              <div style={{height:"100%",width:`${Math.round(doneHabits/totalHabits*100)}%`,background:"#2A9D8F",borderRadius:3,transition:"width 0.4s ease"}}/>
+            </div>
+            <div style={{fontSize:11,fontWeight:800,color:"#2A9D8F",marginTop:6,letterSpacing:"0.04em"}}>
+              {doneHabits}/{totalHabits} done
+            </div>
+          </>
+        )}
+      </div>
+    ) : (
+      <div style={{background:T.rG,border:`2px solid ${T.rGB}`,borderRadius:12,padding:mob?"12px 16px":"14px 20px",marginBottom:20,display:"flex",alignItems:"center",gap:10,fontFamily:F}}>
+        <span style={{fontSize:18}}>🎉</span>
+        <span style={{fontSize:mob?12:13,fontWeight:800,color:"#2A9D8F"}}>All habits complete — everything unlocked. Go get it.</span>
+      </div>
+    )}
+
+    {showAdd&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?16:20,marginBottom:24,border:`1px solid ${T.bd}`}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.12em",color:T.tx3,fontWeight:600,marginBottom:14}}>Create New Habit</div><div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12,flexWrap:"wrap"}}><div style={{width:56,height:56,border:`2px solid ${T.bd3}`,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0}}>{nIcon}</div><input value={nName} onChange={e=>setNName(e.target.value)} placeholder="Habit name" style={{...iStyle,flex:1,minWidth:180}}/></div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginBottom:6,textTransform:"uppercase",letterSpacing:"0.1em"}}>Icon</div><div style={{display:"grid",gridTemplateColumns:mob?"repeat(8, 1fr)":"repeat(15, 1fr)",gap:4,marginBottom:14}}>{HABIT_ICONS.map(ic=>(<button key={ic} onClick={()=>setNIcon(ic)} style={{aspectRatio:"1",border:`2px solid ${nIcon===ic?T.bd3:T.bd}`,background:nIcon===ic?T.bg3:"transparent",cursor:"pointer",fontSize:18,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>{ic}</button>))}</div><div style={{display:"flex",flexDirection:"column",gap:4,marginBottom:14}}><label style={{fontSize:10,color:T.tx3,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.1em"}}>Start Date</label><input value={nStart} onChange={e=>setNStart(e.target.value)} type="date" style={iStyle}/></div><button onClick={addHabit} style={{padding:"10px 28px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer",letterSpacing:"0.06em",textTransform:"uppercase"}}>Create Habit</button></div>)}{habits.length===0&&!showAdd&&(<div style={{textAlign:"center",padding:"60px 20px",color:T.tx4,fontSize:14}}><div style={{fontSize:48,marginBottom:16}}>🔥</div><div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No habits yet</div></div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,border:`1px solid ${T.bd}`,overflow:"hidden",marginBottom:24}}>{habits.map((habit,idx)=>{const s=getHabitStats(habit);return(<div key={habit.id} style={{display:"flex",alignItems:"center",gap:mob?8:12,padding:mob?"10px 12px":"12px 16px",borderBottom:idx<habits.length-1?`1px solid ${T.bd}`:"none"}}><div style={{fontSize:22,flexShrink:0,width:28,textAlign:"center"}}>{habit.icon}</div><div style={{flex:1,minWidth:0}}><div style={{fontSize:mob?13:14,fontWeight:700,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{habit.name}</div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginTop:1}}>{s.totalDone} days logged · best {s.best}</div></div><div style={{display:"flex",alignItems:"center",gap:2,flexShrink:0,minWidth:mob?38:44}}><span style={{fontSize:mob?13:15}}>{s.streak>0?"🔥":""}</span><span style={{fontSize:mob?14:16,fontWeight:800,color:s.streak>0?"#E63946":T.tx4}}>{s.streak}</span></div><button onClick={()=>toggleToday(habit.id)} style={{width:28,height:28,border:s.doneToday?"none":`2px solid ${T.bd2}`,background:s.doneToday?"#2A9D8F":"transparent",borderRadius:6,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:16,fontWeight:800,flexShrink:0,padding:0}}>{s.doneToday&&"✓"}</button></div>);})}</div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?14:20,border:`1px solid ${T.bd}`}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}><select value={calHabit} onChange={e=>setCalHabit(e.target.value)} style={{border:`2px solid ${T.bd3}`,padding:"6px 10px",fontSize:12,fontFamily:F,fontWeight:700,background:T.sel,color:T.tx,outline:"none",cursor:"pointer",borderRadius:4,maxWidth:mob?160:240}}><option value="__all__">All Habits</option>{habits.map(h=>(<option key={h.id} value={h.id}>{h.icon} {h.name}</option>))}</select><div style={{display:"flex",alignItems:"center",gap:10}}><button onClick={()=>shiftMonth(-1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>←</button><span style={{fontSize:12,fontWeight:700,color:T.tx,minWidth:120,textAlign:"center"}}>{monthLabel}</span><button onClick={()=>shiftMonth(1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>→</button></div></div><div style={{display:"flex",gap:16,marginBottom:14,fontSize:11,fontWeight:700,flexWrap:"wrap"}}><span style={{color:"#2A9D8F"}}>🔥 {calStats.fireDays} days</span><span style={{color:"#E63946"}}>⚡ {calStats.streak} streak</span><span style={{color:"#457B9D"}}>🏆 {calStats.best} best</span></div>{renderCalendar()}<div style={{display:"flex",gap:12,marginTop:12,fontSize:10,color:T.tx3,flexWrap:"wrap"}}><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:"#2A9D8F",borderRadius:2,display:"inline-block"}}/> Done</span><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:T.rR,borderRadius:2,display:"inline-block"}}/> Missed</span></div></div>)}</div>);
 }
 
 function GymPage({gymLogs,setGymLogs}){
@@ -495,7 +549,6 @@ function SpendingPage(){
 
   const catColor=(cat)=>({need:"#2A9D8F",waste:"#E63946"}[cat]||"#E63946");
 
-  // Group by month for collapsed past months
   const monthMap={};
   entries.forEach(e=>{const mk=e.date.slice(0,7);if(!monthMap[mk])monthMap[mk]=[];monthMap[mk].push(e);});
   const currentMonth=today.slice(0,7);
@@ -505,9 +558,7 @@ function SpendingPage(){
   const monthTotal=(mk)=>monthMap[mk]?.reduce((a,e)=>a+Number(e.amount),0)||0;
   const monthCatTotals=(mk)=>{const t={need:0,waste:0};(monthMap[mk]||[]).forEach(e=>{const c=e.category==="want"?"waste":e.category;t[c]=(t[c]||0)+Number(e.amount);});return t;};
 
-  // Today's entries + today empty row
   const todayEntries=entries.filter(e=>e.date===today);
-  // Past months sorted desc
   const pastMonths=Object.keys(monthMap).filter(mk=>mk!==currentMonth).sort((a,b)=>b.localeCompare(a));
 
   const gc=mob?"70px 1fr 70px":"90px 1fr 80px";
@@ -523,7 +574,6 @@ function SpendingPage(){
           <span style={{fontSize:10,fontWeight:700,color:T.tx3,textTransform:"uppercase",letterSpacing:"0.1em"}}>Label</span>
           <span style={{fontSize:10,fontWeight:700,color:T.tx3,textTransform:"uppercase",letterSpacing:"0.1em",textAlign:"right"}}>Amount</span>
         </div>
-        {/* Today's existing entries */}
         {todayEntries.map(e=>{
           const c=e.category==="want"?"waste":e.category;
           const dl=new Date(e.date+"T12:00:00").toLocaleDateString("en-US",{weekday:"short"});
@@ -534,7 +584,6 @@ function SpendingPage(){
             <span style={{fontSize:14,fontWeight:700,color:catColor(c),textAlign:"right",alignSelf:"center"}}>₹{Number(e.amount).toLocaleString("en-IN",{maximumFractionDigits:0})}</span>
           </div>);
         })}
-        {/* Today empty entry row / edit row */}
         <div style={{marginLeft:-8,marginRight:-8,paddingLeft:8,paddingRight:8,background:T.rR,borderBottom:`1px solid ${T.rRB}`}}>
           {isEditing?(
             <div style={{padding:"10px 0",fontFamily:F}}>
@@ -559,7 +608,6 @@ function SpendingPage(){
             </div>
           )}
         </div>
-        {/* Today totals */}
         {todayEntries.length>0&&(()=>{
           const needT=todayEntries.filter(e=>e.category==="need").reduce((a,e)=>a+Number(e.amount),0);
           const wasteT=todayEntries.filter(e=>e.category!=="need").reduce((a,e)=>a+Number(e.amount),0);
@@ -601,7 +649,6 @@ function SpendingPage(){
             <span style={{fontSize:14,fontWeight:700,color:catColor(c),textAlign:"right"}}>₹{Number(e.amount).toLocaleString("en-IN",{maximumFractionDigits:0})}</span>
           </div>);
         })}
-        {/* Month totals */}
         {(()=>{
           const needT=rows.filter(e=>e.category==="need").reduce((a,e)=>a+Number(e.amount),0);
           const wasteT=rows.filter(e=>e.category!=="need").reduce((a,e)=>a+Number(e.amount),0);
@@ -620,12 +667,9 @@ function SpendingPage(){
     <div style={{fontFamily:F}}>
       <div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,marginBottom:16,fontWeight:600}}>💸 Spending</div>
       {renderTodaySection()}
-      
-      {/* Show current month entries (excluding today) */}
       {monthMap[currentMonth] && monthMap[currentMonth].filter(e => e.date !== today).length > 0 && (
         renderMonthSection(currentMonth)
       )}
-      
       {pastMonths.map(mk => renderMonthSection(mk))}
       {entries.length===0&&(<div style={{textAlign:"center",padding:"40px 20px",color:T.tx4,fontSize:14}}><div style={{fontSize:48,marginBottom:16}}>💸</div><div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No entries yet</div><div>Tap today's row to add your first entry</div></div>)}
     </div>
@@ -697,7 +741,6 @@ function SleepPage({sleepLogs,setSleepLogs}){
   const wAvgSleep=weekLogs.length>0?Math.round(weekLogs.reduce((a,l)=>a+(l.total_mins||0),0)/weekLogs.length):0;
   const wAvgBed=avgTime(weekLogs.map(l=>l.sleep_start).filter(Boolean));const wAvgWake=avgTime(weekLogs.map(l=>l.wake_up).filter(Boolean));
 
-  // Month grouping
   const monthMap={};sleepLogs.forEach(l=>{const mk=l.date.slice(0,7);if(!monthMap[mk])monthMap[mk]=[];monthMap[mk].push(l);});
   const currentMonth=todayStr().slice(0,7);const sortedMonths=Object.keys(monthMap).sort((a,b)=>b.localeCompare(a));
   const toggleMonth=(mk)=>setExpandedMonths(p=>({...p,[mk]:!p[mk]}));
@@ -751,7 +794,7 @@ function SleepPage({sleepLogs,setSleepLogs}){
 
  function NotesPage({notes,setNotes}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
-  const[editing,setEditing]=useState(null);       // null | "new" | id
+  const[editing,setEditing]=useState(null);
   const[title,setTitle]=useState("");
   const[content,setContent]=useState("");
   const[items,setItems]=useState([]);
@@ -798,17 +841,13 @@ function SleepPage({sleepLogs,setSleepLogs}){
 
   const iStyle={border:`2px solid ${T.bd3}`,padding:"8px 12px",fontSize:13,fontFamily:F,background:"transparent",outline:"none",boxSizing:"border-box",color:T.tx,borderRadius:6};
 
-  // ───── EDITOR FULLSCREEN ─────
   if(editing!==null){
     return(
       <div style={{position:"fixed",inset:0,zIndex:3000,background:T.bg,display:"flex",flexDirection:"column",fontFamily:F}}>
-        {/* top bar */}
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:mob?"10px 12px":"12px 20px",borderBottom:`1px solid ${T.bd}`,flexShrink:0}}>
           <button onClick={close} style={{border:"none",background:"none",cursor:"pointer",fontSize:22,color:T.tx3,padding:4,lineHeight:1}}>←</button>
           <button onClick={save} style={{padding:"6px 16px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:6}}>Save</button>
         </div>
-
-        {/* title + content */}
         <div style={{flex:1,overflowY:"auto",padding:mob?"12px":"20px 40px",maxWidth:800,margin:"0 auto",width:"100%",boxSizing:"border-box"}}>
           <input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Title" style={{width:"100%",border:"none",background:"transparent",outline:"none",fontSize:mob?22:28,fontWeight:800,fontFamily:F,color:T.tx,padding:"8px 0",marginBottom:12}}/>
           {type==="text"?(
@@ -824,144 +863,111 @@ function SleepPage({sleepLogs,setSleepLogs}){
               ))}
               <div style={{display:"flex",alignItems:"center",gap:8,padding:"8px 0"}}>
                 <input type="checkbox" disabled style={{width:18,height:18,opacity:0.4}}/>
-                <input value={newItem} onChange={e=>setNewItem(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addItem()} placeholder="Add item..." style={{flex:1,border:"none",background:"transparent",outline:"none",fontSize:mob?15:16,fontFamily:F,color:T.tx,padding:0}}/>
+                <input value={newItem} onChange={e=>setNewItem(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addItem()} placeholder="Add item..." style={{flex:1,border:"none",borderBottom:`2px solid ${T.bd3}`,background:"transparent",outline:"none",fontSize:mob?15:16,fontFamily:F,color:T.tx,padding:"4px 0"}}/>
               </div>
             </div>
           )}
         </div>
-
-        {/* bottom bar: checklist toggle on left */}
-        <div style={{borderTop:`1px solid ${T.bd}`,padding:mob?"8px 12px":"10px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0}}>
-          <button
-            onClick={()=>setType(t=>t==="checklist"?"text":"checklist")}
-            style={{border:"none",background:"none",cursor:"pointer",fontSize:22,padding:6,color:type==="checklist"?"#2A9D8F":T.tx3,lineHeight:1}}
-            title={type==="checklist"?"Switch to text":"Switch to checklist"}
-          >
-            ☑
-          </button>
-          <span style={{fontSize:10,color:T.tx4}}>{type==="checklist"?"checklist":"text"}</span>
+        <div style={{display:"flex",gap:8,padding:mob?"10px 12px":"12px 20px",borderTop:`1px solid ${T.bd}`,justifyContent:"flex-end",flexShrink:0}}>
+          {editing!=="new"&&(<button onClick={()=>del(editing)} style={{padding:"8px 16px",border:`2px solid #E63946`,background:"transparent",color:"#E63946",fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:6}}>Delete</button>)}
         </div>
       </div>
     );
   }
 
-  // ───── LIST VIEW ─────
   return(
-    <div style={{fontFamily:F,paddingBottom:80,position:"relative",minHeight:"60vh"}}>
+    <div style={{fontFamily:F}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,gap:10,flexWrap:"wrap"}}>
         <div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:600}}>📝 Notes</div>
-      </div>
-
-      {notes.length===0&&(
-        <div style={{textAlign:"center",padding:"60px 20px",color:T.tx4,fontSize:14}}>
-          <div style={{fontSize:48,marginBottom:16}}>📝</div>
-          <div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No notes yet</div>
-          <div style={{fontSize:12}}>Tap + to create one</div>
+        <div style={{display:"flex",gap:8}}>
+          <button onClick={()=>openNew("text")} style={{padding:"10px 18px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer"}}>+ Note</button>
+          <button onClick={()=>openNew("checklist")} style={{padding:"10px 18px",border:`2px solid ${T.bd3}`,background:"transparent",color:T.tx,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer"}}>+ List</button>
         </div>
-      )}
-
-      <div style={{display:"grid",gridTemplateColumns:mob?"1fr":"1fr 1fr",gap:12}}>
-        {sorted.map(n=>{
-          const doneCount=(n.items||[]).filter(i=>i.done).length;
-          const totalCount=(n.items||[]).length;
-          return(
-            <div key={n.id} style={{background:T.bg2,border:`2px solid ${T.bd}`,borderRadius:10,padding:14,position:"relative"}}>
-              <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:6}}>
-                <div onClick={()=>openEdit(n)} style={{fontSize:14,fontWeight:800,color:T.tx,wordBreak:"break-word",flex:1,cursor:"pointer"}}>{n.title||"(untitled)"}</div>
-                <button onClick={()=>del(n.id)} style={{border:"none",background:"none",cursor:"pointer",color:"#E63946",fontSize:14,padding:0,flexShrink:0}}>✕</button>
-              </div>
-              {n.type==="text"?(
-                <div onClick={()=>openEdit(n)} style={{fontSize:13,color:T.tx2,whiteSpace:"pre-wrap",wordBreak:"break-word",lineHeight:1.5,maxHeight:160,overflow:"hidden",cursor:"pointer"}}>{n.content||"(empty)"}</div>
-              ):(
-                <div>
-                  {n.items.map((it,i)=>(
-                    <div key={i} onClick={()=>toggleCardItem(n,i)} style={{display:"flex",alignItems:"center",gap:6,marginBottom:3,cursor:"pointer",fontSize:13}}>
-                      <span style={{width:14,height:14,border:`1.5px solid ${it.done?"#2A9D8F":T.tx4}`,background:it.done?"#2A9D8F":"transparent",borderRadius:3,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,color:"#fff",flexShrink:0}}>{it.done&&"✓"}</span>
-                      <span style={{textDecoration:it.done?"line-through":"none",color:it.done?T.tx3:T.tx}}>{it.text}</span>
-                    </div>
-                  ))}
-                  {totalCount>0&&<div style={{fontSize:10,color:T.tx3,marginTop:6}}>{doneCount}/{totalCount} done</div>}
-                </div>
-              )}
-            </div>
-          );
-        })}
       </div>
-
-      {/* FAB bottom-right */}
-      <button
-        onClick={()=>openNew("text")}
-        style={{position:"fixed",bottom:24,right:24,width:56,height:56,borderRadius:28,border:"none",background:T.btn,color:T.btnT,fontSize:28,fontWeight:300,cursor:"pointer",boxShadow:"0 4px 16px rgba(0,0,0,0.3)",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1,zIndex:1500}}
-        title="New note"
-      >
-        +
-      </button>
+      {sorted.length===0&&(<div style={{textAlign:"center",padding:"60px 20px",color:T.tx4,fontSize:14}}><div style={{fontSize:48,marginBottom:16}}>📝</div><div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No notes yet</div></div>)}
+      <div style={{display:"grid",gridTemplateColumns:mob?"1fr":"repeat(auto-fill, minmax(240px, 1fr))",gap:12}}>
+        {sorted.map(n=>(
+          <div key={n.id} onClick={()=>openEdit(n)} style={{padding:16,border:`1px solid ${T.bd}`,borderRadius:10,background:T.bg2,cursor:"pointer"}}>
+            <div style={{fontSize:15,fontWeight:800,color:T.tx,marginBottom:6}}>{n.title||"Untitled"}</div>
+            {n.type==="text"?(<div style={{fontSize:13,color:T.tx3,lineHeight:1.5,maxHeight:60,overflow:"hidden",whiteSpace:"pre-wrap"}}>{n.content||""}</div>):(<div>{n.items.slice(0,4).map((it,i)=>(<div key={i} style={{fontSize:13,color:it.done?T.tx4:T.tx2,textDecoration:it.done?"line-through":"none",marginBottom:2}}>{it.done?"☑":"☐"} {it.text}</div>))}</div>)}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 export default function App(){
+  const[isDark,setIsDark]=useState(()=>localStorage.getItem("fm_theme")==="dark");
+  const T=isDark?D:L;
+  const toggleTheme=()=>{setIsDark(p=>{const n=!p;localStorage.setItem("fm_theme",n?"dark":"light");return n;});};
+
   const[user,setUser]=useState(null);const[authLoading,setAuthLoading]=useState(true);
   const[page,setPage]=useState(PAGES.HABITS);
-  const[sessions,setSessions]=useState([]);const[sleepLogs,setSleepLogs]=useState([]);
-  const[goals,setGoals]=useState([]);const[habits,setHabits]=useState([]);const[habitLogs,setHabitLogs]=useState([]);
-  const[reflections,setReflections]=useState({});
+  const[menuOpen,setMenuOpen]=useState(false);
+
+  const[sessions,setSessions]=useState([]);
+  const[goals,setGoals]=useState([]);
+  const[habits,setHabits]=useState([]);
+  const[habitLogs,setHabitLogs]=useState([]);
+  const[sleepLogs,setSleepLogs]=useState([]);
   const[gymLogs,setGymLogs]=useState([]);
   const[notes,setNotes]=useState([]);
-  const[loaded,setLoaded]=useState(false);const[sidebarOpen,setSidebarOpen]=useState(false);
-  const[isDark,setIsDark]=useState(()=>localStorage.getItem("fm_theme")==="dark");
-  const toggleTheme=()=>{setIsDark(p=>{const n=!p;localStorage.setItem("fm_theme",n?"dark":"light");return n;});};
-  const theme=isDark?D:L;const w=useWindowWidth();
-  useEffect(()=>{document.body.style.background=theme.bg;document.documentElement.style.background=theme.bg;document.body.style.margin="0";},[isDark]);
-  if(typeof document!=="undefined"){document.body.style.background=(localStorage.getItem("fm_theme")==="dark"?"#000":"#fff");document.documentElement.style.background=(localStorage.getItem("fm_theme")==="dark"?"#000":"#fff");}
-  useEffect(()=>{supabase.auth.getSession().then(({data:{session}})=>{setUser(session?.user??null);setAuthLoading(false);});const{data:{subscription}}=supabase.auth.onAuthStateChange((_e,session)=>{setUser(session?.user??null);});return()=>subscription.unsubscribe();},[]);
+
+  const[dailyStatus,setDailyStatus]=useState({goalsOk:false,habitsOk:false,gymOk:false,spendingOk:true,reflectOk:false,sleepOk:false});
+
   useEffect(()=>{
-      if(!user){setSessions([]);setSleepLogs([]);setGoals([]);setHabits([]);setHabitLogs([]);setGymLogs([]);setNotes([]);setLoaded(false);return;}
-    setLoaded(false);
-      Promise.all([loadSessions(),loadSleepLogs(),loadGoals(),loadHabits(),loadHabitLogs(),loadReflections(),loadGymLogs(),loadNotes()])
-      .then(([s,sl,g,h,hl,ref,gl,nt])=>{setSessions(s);setSleepLogs(sl);setGoals(g);setHabits(h);setHabitLogs(hl);setReflections(ref);setGymLogs(gl);setNotes(nt);setLoaded(true);});
+    supabase.auth.getSession().then(({data:{session}})=>{
+      setUser(session?.user||null);setAuthLoading(false);
+    });
+    const{data:sub}=supabase.auth.onAuthStateChange((_e,session)=>{setUser(session?.user||null);});
+    return()=>sub.subscription.unsubscribe();
+  },[]);
+
+  useEffect(()=>{
+    if(!user)return;
+    (async()=>{
+      const[s,h,hl,sl,g,n]=await Promise.all([loadSessions(),loadHabits(),loadHabitLogs(),loadSleepLogs(),loadGymLogs(),loadNotes()]);
+      setSessions(s);setHabits(h);setHabitLogs(hl);setSleepLogs(sl);setGymLogs(g);setNotes(n);
+    })();
   },[user]);
-    const handleLogout=async()=>{await supabase.auth.signOut();setUser(null);setSessions([]);setSleepLogs([]);setGoals([]);setHabits([]);setHabitLogs([]);setGymLogs([]);setNotes([]);setLoaded(false);setSidebarOpen(false);};
-   const streak=(()=>{
-  if(habits.length===0)return 0;
-  const doneByDate={};
-  habitLogs.forEach(l=>{if(!doneByDate[l.date])doneByDate[l.date]=new Set();doneByDate[l.date].add(l.habit_id);});
-  const activeOn=d=>habits.filter(h=>h.start_date<=d);
-  let s=0;
-  const d=new Date(todayStr()+"T12:00:00");
-  const tk=dateToStr(d);
-  const tActive=activeOn(tk);
-  const tDone=doneByDate[tk]||new Set();
-  if(!(tActive.length>0&&tActive.every(h=>tDone.has(h.id))))d.setDate(d.getDate()-1);
-  const earliest=habits.reduce((a,h)=>h.start_date<a?h.start_date:a,habits[0].start_date);
-  const earliestD=new Date(earliest+"T12:00:00");
-  while(d>=earliestD){
-    const k=dateToStr(d);
-    const active=activeOn(k);
-    const done=doneByDate[k]||new Set();
-    if(active.length>0&&active.every(h=>done.has(h.id))){s++;d.setDate(d.getDate()-1);}else break;
-  }
-  return s;
-})(); 
-   const dailyStatus=useDailyStatus(sessions,habits,habitLogs,reflections,sleepLogs,gymLogs);
-   const getMaxWidth=()=>{if(page===PAGES.GOALS||page===PAGES.HABITS||page===PAGES.NOTES)return w<480?"100%":640;return w<480?"100%":540;};
-  const fontLink=<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>;
-  if(authLoading)return(<ThemeContext.Provider value={theme}><div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",fontFamily:F,fontSize:14,color:theme.tx3,background:theme.bg}}>{fontLink}Loading...</div></ThemeContext.Provider>);
-  if(!user)return(<ThemeContext.Provider value={theme}>{fontLink}<AuthPage/></ThemeContext.Provider>);
-  if(!loaded)return(<ThemeContext.Provider value={theme}><div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",fontFamily:F,fontSize:14,color:theme.tx3,background:theme.bg}}>{fontLink}Loading your data...</div></ThemeContext.Provider>);
+
+  const computed=useDailyStatus(sessions,habits,habitLogs,{},sleepLogs,gymLogs);
+  useEffect(()=>{setDailyStatus(computed);},[sessions,habits,habitLogs,sleepLogs,gymLogs]);
+
+  const streak=(()=>{
+    const dt=getDayTotals(sessions);let s=0;const d=new Date(todayStr()+"T12:00:00");
+    while(true){const k=dateToStr(d);if((dt[k]||0)>=120){s++;d.setDate(d.getDate()-1);}else if(k===todayStr()){d.setDate(d.getDate()-1);}else break;}
+    return s;
+  })();
+
+  const locked=!dailyStatus.habitsOk;
+
+  useEffect(()=>{if(locked){setPage(PAGES.HABITS);setMenuOpen(false);}},[locked]);
+
+  const prevLocked=useRef(locked);
+  useEffect(()=>{if(prevLocked.current&&!locked&&habits.length>0)playBell();prevLocked.current=locked;},[locked,habits.length]);
+
+  const handleLogout=async()=>{await supabase.auth.signOut();setUser(null);};
+
+  if(authLoading)return(<div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:F,background:T.bg,color:T.tx}}>Loading...</div>);
+
+  if(!user)return(<ThemeContext.Provider value={T}><AuthPage/></ThemeContext.Provider>);
+
   return(
-    <ThemeContext.Provider value={theme}>
-      <div style={{maxWidth:getMaxWidth(),margin:"0 auto",padding:w<480?"56px 12px 60px":"60px 20px 60px",minHeight:"100vh",background:theme.bg,color:theme.tx,transition:"background 0.3s ease, color 0.3s ease"}}>
-        {fontLink}
-        <TopNavBar sessions={sessions} streak={streak} onMenuClick={()=>setSidebarOpen(true)}/>
-        <Sidebar open={sidebarOpen} onClose={()=>setSidebarOpen(false)} page={page} setPage={setPage} sessions={sessions} onLogout={handleLogout} isDark={isDark} onToggleTheme={toggleTheme} dailyStatus={dailyStatus}/>
-         {page===PAGES.GOALS&&<div style={{paddingTop:16}}><GoalsPage sessions={sessions} setSessions={setSessions} goals={goals} setGoals={setGoals} reflections={reflections}/></div>}
-        {page===PAGES.HABITS&&<div style={{paddingTop:16}}><HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs}/></div>}
-        {page===PAGES.GYM&&<div style={{paddingTop:16}}><GymPage gymLogs={gymLogs} setGymLogs={setGymLogs}/></div>}
-        {page===PAGES.SPENDING&&<div style={{paddingTop:16}}><SpendingPage/></div>}
-        {page===PAGES.REFLECTION&&<div style={{paddingTop:16}}><ReflectionPage sessions={sessions}/></div>}
-        {page===PAGES.SLEEP&&<div style={{paddingTop:16}}><SleepPage sleepLogs={sleepLogs} setSleepLogs={setSleepLogs}/></div>}
-        {page===PAGES.NOTES&&<div style={{paddingTop:16}}><NotesPage notes={notes} setNotes={setNotes}/></div>}
+    <ThemeContext.Provider value={T}>
+      <div style={{minHeight:"100vh",background:T.bg,color:T.tx,paddingTop:56,paddingBottom:40,fontFamily:F}}>
+        <TopNavBar sessions={sessions} streak={streak} onMenuClick={()=>{if(!locked)setMenuOpen(true);}} locked={locked}/>
+        {!locked&&(<Sidebar open={menuOpen} onClose={()=>setMenuOpen(false)} page={page} setPage={setPage} sessions={sessions} onLogout={handleLogout} isDark={isDark} onToggleTheme={toggleTheme} dailyStatus={dailyStatus} locked={locked}/>)}
+        <div style={{maxWidth:920,margin:"0 auto",padding:"20px 16px"}}>
+          {page===PAGES.HABITS&&(<HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs} locked={locked}/>)}
+          {!locked&&page===PAGES.GOALS&&(<GoalsPage sessions={sessions} setSessions={setSessions} goals={goals} setGoals={setGoals} reflections={{}}/>)}
+          {!locked&&page===PAGES.GYM&&(<GymPage gymLogs={gymLogs} setGymLogs={setGymLogs}/>)}
+          {!locked&&page===PAGES.SPENDING&&(<SpendingPage/>)}
+          {!locked&&page===PAGES.REFLECTION&&(<ReflectionPage sessions={sessions}/>)}
+          {!locked&&page===PAGES.SLEEP&&(<SleepPage sleepLogs={sleepLogs} setSleepLogs={setSleepLogs}/>)}
+          {!locked&&page===PAGES.NOTES&&(<NotesPage notes={notes} setNotes={setNotes}/>)}
+        </div>
       </div>
     </ThemeContext.Provider>
   );
