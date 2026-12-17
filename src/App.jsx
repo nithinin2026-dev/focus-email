@@ -34,7 +34,8 @@ function useWindowWidth(){const[w,setW]=useState(window.innerWidth);useEffect(()
 const F="'Nunito', sans-serif";
 const GREEN="#2A9D8F", RED="#E63946", AMBER="#F4A261", AMBER_TX="#1a1a1a";
 const REST="#457B9D", REST_MAX=3;   // rest-day colour + rest days allowed per month
-const GOAL_MINS=180;            // 3h focus per day = goal
+const GOAL_MINS=180;
+const AMBER_MINS=GOAL_MINS/2;   // day: 1.5h to <3h = amber, under 1.5h = red            // 3h focus per day = goal
 const APP_START="2026-05-24";   // first tracked day
 
 /* ───────────────── SOUNDS ───────────────── */
@@ -131,7 +132,7 @@ function TopNavBar({sessions,streak,streakState,restSet,onMenuClick,locked}){
         <button onClick={onMenuClick} aria-label="Menu" style={{border:"none",background:"none",cursor:"pointer",padding:4,display:"flex",alignItems:"center",justifyContent:"center"}}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={T.tx} strokeWidth="2.5" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <span style={{fontSize:mob?11:13,fontWeight:700,display:"flex",alignItems:"center",gap:4,color:T.tx}}><span>⚡</span><span style={{color:avgCol}}>{r1(avgDay/60)}h</span><span style={{fontWeight:600,fontSize:mob?8:10,color:avgCol,opacity:0.85}}>avg/day · {yr}</span></span>
+        <span style={{fontSize:mob?11:13,fontWeight:700,display:"flex",alignItems:"center",gap:4,color:T.tx}}><span>⚡</span><span style={{color:avgCol}}>{avgDay<60?`${Math.round(avgDay)}m`:`${r1(avgDay/60)}h`}</span></span>
       </div>
       {!mob&&(<div style={{flex:1,textAlign:"center",fontSize:13,fontWeight:700,color:T.tx2,fontStyle:"italic",padding:"0 12px"}}>"Flow State is Fragile"</div>)}
       <div style={{display:"flex",alignItems:"center",gap:5,background:pillCol[0],color:pillCol[1],padding:mob?"5px 10px":"6px 14px",borderRadius:30,fontSize:mob?12:13,fontWeight:700}}>
@@ -282,15 +283,15 @@ function DayScreen({date,isRest,goalsEl,onGo,sessions,setSessions,habits,habitLo
       <button style={arrow} aria-label="Next day" onClick={()=>onGo(shift(1))}>›</button>
     </div>
     <p style={{margin:"4px 0 0 6px",fontSize:14,color:T.tx3}}>
-      Habits <b style={{color:habitsAll?GREEN:T.tx}}>{doneCount}/{active.length}</b> · {isRest?<b style={{color:REST}}>rest day · streak safe</b>:green?<b style={{color:GREEN}}>green day ✓</b>:"needs habits done + 3h focus"}
+      Habits <b style={{color:habitsAll?GREEN:T.tx}}>{doneCount}/{active.length}</b> · {isRest?<b style={{color:REST}}>rest day · streak safe</b>:green?<b style={{color:GREEN}}>streak day ✓</b>:"streak needs habits done + 3h focus"}
     </p>
 
     <div style={{marginTop:14}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:12,fontWeight:800,marginBottom:5}}>
         <span style={{color:T.tx3}}>Focus</span>
-        <span style={{color:met?GREEN:total>0?AMBER:T.tx}}>{Math.min(100,Math.round(total/GOAL_MINS*100))}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(total/60)} / {r1(GOAL_MINS/60)}h</span></span>
+        <span style={{color:met?GREEN:total>=AMBER_MINS?AMBER:total>0?RED:T.tx}}>{Math.min(100,Math.round(total/GOAL_MINS*100))}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(total/60)} / {r1(GOAL_MINS/60)}h</span></span>
       </div>
-      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${Math.min(100,total/GOAL_MINS*100)}%`,background:met?GREEN:AMBER,borderRadius:3,transition:"width .4s ease"}}/></div>
+      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${Math.min(100,total/GOAL_MINS*100)}%`,background:met?GREEN:total>=AMBER_MINS?AMBER:RED,borderRadius:3,transition:"width .4s ease"}}/></div>
     </div>
 
     {goalsEl}
@@ -443,7 +444,7 @@ function Dashboard({restSet,sessions,setSessions,habits,habitLogs,sleepLogs,setS
     if(tapRef.current){clearTimeout(tapRef.current);tapRef.current=null;it.onDouble();}
     else{tapRef.current=setTimeout(()=>{tapRef.current=null;it.onClick();},260);}
   };
-  /* one-line row of bubbles. green / amber / red by pace · all 3 goals done = green + ✓ · future = white */
+  /* one-line row of bubbles. green / amber / red by pace · focus target met = green + ✓ · future = white */
   const bubbleRow=(items)=>{
     const n=items.length;
     const fs=n>=5?{l:11,n:16}:n===4?{l:12,n:20}:n===3?{l:13,n:24}:{l:15,n:46};
@@ -451,14 +452,14 @@ function Dashboard({restSet,sessions,setSessions,habits,habitLogs,sleepLogs,setS
     return(<div style={{display:"flex",flexWrap:"nowrap",gap:8,justifyContent:"center",padding:"28px 0 4px"}}>
       {items.map(it=>{
         const s=rangeInfo(it.range);const pc=paceOf(it.range);const future=pc.ph==="future";
-        const done=!future&&!!it.goalKey&&goalsDone(it.goalKey);
-        const fill=done?GREEN:colOf(pc.c);
+        const done=pc.c==="g"&&s.mins>0;
+        const fill=colOf(pc.c);
         const bg=future?"transparent":fill||T.bgH;
         const fg=future?T.tx4:fill?(fill===AMBER?AMBER_TX:"#fff"):T.tx3;
         const look=future?{border:`1.5px dashed ${T.bd2}`,opacity:0.6}:{border:"none"};
         const hrs=future?"–":s.mins>0?r1(s.mins/60):s.days>0?"0":"–";
         return(<div key={it.label} style={{position:"relative",flex:"0 0 auto",width:`calc((100% - ${8*(n-1)}px)/${n})`,maxWidth:maxW,aspectRatio:"1 / 1",minWidth:0}}>
-          <button className="fm-bub" onClick={tap(it)} aria-label={`${it.label}${future?" upcoming":""}${done?" goals done":""}`} style={{...look,background:bg,color:fg,position:"absolute",inset:"5%",borderRadius:"50%",fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
+          <button className="fm-bub" onClick={tap(it)} aria-label={`${it.label}${future?" upcoming":""}${done?" target met":""}`} style={{...look,background:bg,color:fg,position:"absolute",inset:"5%",borderRadius:"50%",fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
             {done?(<>
               <span style={{fontSize:fs.l,fontWeight:700,opacity:0.85}}>{it.label}</span>
               <span style={{fontSize:fs.n+6,fontWeight:800,lineHeight:1}}>✓</span>
@@ -551,7 +552,7 @@ function Dashboard({restSet,sessions,setSessions,habits,habitLogs,sleepLogs,setS
         if(restSet.has(date)){rs++;return REST;}
         const mins=info.focus[date]||0;
         if(mins>=GOAL_MINS){g++;return GREEN;}
-        if(mins>0){am++;return AMBER;}
+        if(mins>=AMBER_MINS){am++;return AMBER;}
         if(date===today)return T.bgH;
         rd++;return RED;
       };
@@ -570,7 +571,7 @@ function Dashboard({restSet,sessions,setSessions,habits,habitLogs,sleepLogs,setS
         <p style={{margin:"2px 0 0",fontSize:13,color:T.tx3}}>Every day, by focus. Tap a square to open that day.</p>
         <div style={{display:"grid",gridTemplateColumns:"30px repeat(31,1fr)",gap:2,marginTop:20,alignItems:"center"}}>{cells}</div>
         <div style={{display:"flex",flexWrap:"wrap",gap:"6px 16px",marginTop:18,fontSize:12,color:T.tx3,fontWeight:700}}>
-          {dot(GREEN,`${g} · 3h+`)}{dot(AMBER,`${am} · some`)}{dot(RED,`${rd} · none`)}{dot(REST,`${rs} · rest`)}
+          {dot(GREEN,`${g} · 3h+`)}{dot(AMBER,`${am} · 1.5–3h`)}{dot(RED,`${rd} · under 1.5h`)}{dot(REST,`${rs} · rest`)}
         </div>
       </>);
     })()}
@@ -602,14 +603,13 @@ function Dashboard({restSet,sessions,setSessions,habits,habitLogs,sleepLogs,setS
           const date=isoDate(y,m,d);const future=date>today;const isNow=date===today;
           const mins=info.focus[date]||0;
           let bg=T.bgH,fg=T.tx3;
-          const isRestD=restSet.has(date);const gDone=!future&&goalsDone(`d${date}`);
+          const isRestD=restSet.has(date);const gDone=!future&&!isRestD&&date>=APP_START&&mins>=GOAL_MINS;
           if(!future&&date>=APP_START){
             if(isRestD){bg=REST;fg="#fff";}
-            else if(mins===0){if(!isNow){bg=RED;fg="#fff";}}
-            else if(info.isGreen(date)){bg=GREEN;fg="#fff";}
-            else{bg=AMBER;fg=AMBER_TX;}
+            else if(mins>=GOAL_MINS){bg=GREEN;fg="#fff";}
+            else if(mins>=AMBER_MINS){bg=AMBER;fg=AMBER_TX;}
+            else if(!isNow){bg=RED;fg="#fff";}
           }
-          if(gDone){bg=GREEN;fg="#fff";}
           const wd=new Date(y,m,d).toLocaleDateString("en-GB",{weekday:"short"});
           const ringFrac=future?0:isNow?dayFrac():1;
           return(<div key={d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,width:"calc((100% - 36px)/7)",maxWidth:64,flex:"0 0 auto"}}>
