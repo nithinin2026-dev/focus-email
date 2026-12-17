@@ -107,10 +107,10 @@ function TopNavBar({sessions,streak,streakState,restSet,onMenuClick,locked}){
   const T=useT();const[visible,setVisible]=useState(true);const lastY=useRef(0);const w=useWindowWidth();const mob=w<480;
   useEffect(()=>{const h=()=>{const y=window.scrollY;if(y>lastY.current&&y>60)setVisible(false);else setVisible(true);lastY.current=y;};window.addEventListener("scroll",h,{passive:true});return()=>window.removeEventListener("scroll",h);},[]);
   /* avg focus per day this year (from the later of 1 Jan or your start date, up to today) */
-  const yr=nowIST().getFullYear();const yStart=`${yr}-01-01`>APP_START?`${yr}-01-01`:APP_START;
-  let restInYear=0;if(restSet)restSet.forEach(d=>{if(d>=yStart&&d<=todayStr())restInYear++;});
-  const yDays=Math.max(1,daysBetween(yStart,todayStr())+1-restInYear);
-  const yMins=sessions.filter(s=>s.date.startsWith(String(yr))&&s.date>=yStart).reduce((a,s)=>a+s.duration,0);
+  /* average per day = this year's total focus / days in the year (365 or 366) */
+  const yr=nowIST().getFullYear();
+  const yDays=daysBetween(`${yr}-01-01`,`${yr}-12-31`)+1;
+  const yMins=sessions.filter(s=>s.date.startsWith(String(yr))).reduce((a,s)=>a+s.duration,0);
   const avgDay=yMins/yDays;
   const avgCol=avgDay>=GOAL_MINS?GREEN:avgDay>=GOAL_MINS*0.8?AMBER:RED;
   const pillCol={green:[GREEN,"#fff"],amber:[AMBER,AMBER_TX],red:[RED,"#fff"],none:[T.bg3,T.tx3]}[streakState||"none"];
