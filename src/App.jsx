@@ -67,6 +67,8 @@ async function loadGymLogs(){const{data,error}=await supabase.from("gym_logs").s
 async function insertGymLog(date,exercises,note){const u=await uid();if(!u)return null;const{data,error}=await supabase.from("gym_logs").insert({user_id:u,date,exercises:JSON.stringify(exercises),note}).select().single();if(error)return null;return{...data,exercises:JSON.parse(data.exercises||"[]")};}
 async function updateGymLog(id,exercises,note){const{data,error}=await supabase.from("gym_logs").update({exercises:JSON.stringify(exercises),note}).eq("id",id).select().single();if(error)return null;return{...data,exercises:JSON.parse(data.exercises||"[]")};}
 
+async function deleteGymLogDB(id){await supabase.from("gym_logs").delete().eq("id",id);}
+
 /* NEW: 3 bullet goals per year / quarter / month / week / day, and week + month notes */
 async function loadBulletGoals(){const{data,error}=await supabase.from("bullet_goals").select("*");if(error)return{};const m={};data.forEach(r=>{if(!m[r.scope_key])m[r.scope_key]=[{t:"",d:false},{t:"",d:false},{t:"",d:false}];if(r.idx>=0&&r.idx<3)m[r.scope_key][r.idx]={t:r.text||"",d:!!r.done};});return m;}
 async function upsertBulletGoal(scopeKey,idx,text,done){const u=await uid();if(!u)return;await supabase.from("bullet_goals").upsert({user_id:u,scope_key:scopeKey,idx,text,done},{onConflict:"user_id,scope_key,idx"});}
@@ -86,7 +88,19 @@ const isoDate=(y,m,d)=>`${y}-${pad(m+1)}-${pad(d)}`;
 const daysIn=(y,m)=>new Date(y,m+1,0).getDate();
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const calcSleepMins=(start,wake)=>{const[sh,sm]=start.split(":").map(Number);const[wh,wm]=wake.split(":").map(Number);let s=sh*60+sm;let w=wh*60+wm;if(w<=s)w+=1440;return w-s;};
-const sleepColor=(mins)=>mins>=360&&mins<=450?GREEN:RED;
+
+function eachDate(a,b,fn){const d=new Date(a+"T12:00:00");const e=new Date(b+"T12:00:00");while(d<=e){fn(dateToStr(d));d.setDate(d.getDate()+1);}}
+/* A day is GREEN when focus >= 3h AND every active habit is done that day. Green days make the streak. */
+function buildDayInfo(sessions,habits,habitLogs){
+  const focus={};sessions.forEach(s=>{focus[s.date]=(focus[s.date]||0)+s.duration;});
+  const done={};habitLogs.forEach(l=>{(done[l.date]||(done[l.date]=new Set())).add(l.habit_id);});
+  const habitsDone=(date)=>{const a=habits.filter(h=>h.start_date<=date);if(!a.length)return true;const s=done[date];return!!s&&a.every(h=>s.has(h.id));};
+  const isGreen=(date)=>(focus[date]||0)>=GOAL_MINS&&habitsDone(date);
+  return{focus,habitsDone,isGreen};
+}
+
+const daysBetween=(a,b)=>Math.round((new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/86400000);
+const dayFrac=()=>{const n=nowIST();return(n.getHours()*60+n.getMinutes())/1440;};
 
 /* ───────────────── CHROME ───────────────── */
 function ThemeToggle({isDark,onToggle}){
@@ -206,35 +220,32 @@ function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
     {showAdd&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?16:20,marginBottom:24,border:`1px solid ${T.bd}`}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.12em",color:T.tx3,fontWeight:600,marginBottom:14}}>Create New Habit</div><div style={{display:"flex",gap:10,alignItems:"center",marginBottom:12,flexWrap:"wrap"}}><div style={{width:56,height:56,border:`2px solid ${T.bd3}`,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0}}>{nIcon}</div><input value={nName} onChange={e=>setNName(e.target.value)} placeholder="Habit name" style={{...iStyle,flex:1,minWidth:180}}/></div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginBottom:6,textTransform:"uppercase",letterSpacing:"0.1em"}}>Icon</div><div style={{display:"grid",gridTemplateColumns:mob?"repeat(8, 1fr)":"repeat(15, 1fr)",gap:4,marginBottom:14}}>{HABIT_ICONS.map(ic=>(<button key={ic} onClick={()=>setNIcon(ic)} style={{aspectRatio:"1",border:`2px solid ${nIcon===ic?T.bd3:T.bd}`,background:nIcon===ic?T.bg3:"transparent",cursor:"pointer",fontSize:18,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>{ic}</button>))}</div><div style={{display:"flex",flexDirection:"column",gap:4,marginBottom:14}}><label style={{fontSize:10,color:T.tx3,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.1em"}}>Start Date</label><input value={nStart} onChange={e=>setNStart(e.target.value)} type="date" style={iStyle}/></div><button onClick={addHabit} style={{padding:"10px 28px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer",letterSpacing:"0.06em",textTransform:"uppercase"}}>Create Habit</button></div>)}{habits.length===0&&!showAdd&&(<div style={{textAlign:"center",padding:"60px 20px",color:T.tx4,fontSize:14}}><div style={{fontSize:48,marginBottom:16}}>🔥</div><div style={{fontWeight:700,color:T.tx3,marginBottom:8}}>No habits yet</div></div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,border:`1px solid ${T.bd}`,overflow:"hidden",marginBottom:24}}>{habits.map((habit,idx)=>{const s=getHabitStats(habit);return(<div key={habit.id} style={{display:"flex",alignItems:"center",gap:mob?8:12,padding:mob?"10px 12px":"12px 16px",borderBottom:idx<habits.length-1?`1px solid ${T.bd}`:"none"}}><div style={{fontSize:22,flexShrink:0,width:28,textAlign:"center"}}>{habit.icon}</div><div style={{flex:1,minWidth:0}}><div style={{fontSize:mob?13:14,fontWeight:700,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{habit.name}</div><div style={{fontSize:10,color:T.tx3,fontWeight:600,marginTop:1}}>{s.totalDone} days logged · best {s.best}</div></div><div style={{display:"flex",alignItems:"center",gap:2,flexShrink:0,minWidth:mob?38:44}}><span style={{fontSize:mob?13:15}}>{s.streak>0?"🔥":""}</span><span style={{fontSize:mob?14:16,fontWeight:800,color:s.streak>0?"#E63946":T.tx4}}>{s.streak}</span></div><button onClick={()=>toggleToday(habit.id)} style={{width:28,height:28,border:s.doneToday?"none":`2px solid ${T.bd2}`,background:s.doneToday?"#2A9D8F":"transparent",borderRadius:6,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:16,fontWeight:800,flexShrink:0,padding:0}}>{s.doneToday&&"✓"}</button></div>);})}</div>)}{habits.length>0&&(<div style={{background:T.bg2,borderRadius:10,padding:mob?14:20,border:`1px solid ${T.bd}`}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}><select value={calHabit} onChange={e=>setCalHabit(e.target.value)} style={{border:`2px solid ${T.bd3}`,padding:"6px 10px",fontSize:12,fontFamily:F,fontWeight:700,background:T.sel,color:T.tx,outline:"none",cursor:"pointer",borderRadius:4,maxWidth:mob?160:240}}><option value="__all__">All Habits</option>{habits.map(h=>(<option key={h.id} value={h.id}>{h.icon} {h.name}</option>))}</select><div style={{display:"flex",alignItems:"center",gap:10}}><button onClick={()=>shiftMonth(-1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>←</button><span style={{fontSize:12,fontWeight:700,color:T.tx,minWidth:120,textAlign:"center"}}>{monthLabel}</span><button onClick={()=>shiftMonth(1)} style={{border:"none",background:"none",fontSize:16,cursor:"pointer",color:T.tx}}>→</button></div></div><div style={{display:"flex",gap:16,marginBottom:14,fontSize:11,fontWeight:700,flexWrap:"wrap"}}><span style={{color:"#2A9D8F"}}>🔥 {calStats.fireDays} days</span><span style={{color:"#E63946"}}>⚡ {calStats.streak} streak</span><span style={{color:"#457B9D"}}>🏆 {calStats.best} best</span></div>{renderCalendar()}<div style={{display:"flex",gap:12,marginTop:12,fontSize:10,color:T.tx3,flexWrap:"wrap"}}><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:"#2A9D8F",borderRadius:2,display:"inline-block"}}/> Done</span><span style={{display:"flex",alignItems:"center",gap:4}}><span style={{width:10,height:10,background:T.rR,borderRadius:2,display:"inline-block"}}/> Missed</span></div></div>)}</div>);
 }
 
-/* ───────────────── DAY SCREEN (everything for one day) ───────────────── */
-function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,setHabitLogs,sleepLogs,setSleepLogs,gymLogs,setGymLogs,spending,setSpending,reflections,setReflections}){
+/* ───────────────── DAY SCREEN (simplest: focus · sleep · gym · note) ───────────────── */
+function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,gymLogs,setGymLogs,reflections,setReflections}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const today=todayStr();
   const shift=(n)=>{const d=new Date(date+"T12:00:00");d.setDate(d.getDate()+n);return dateToStr(d);};
-  const inp={border:"none",borderBottom:`1.5px solid ${T.bd2}`,background:"transparent",color:T.tx,fontFamily:F,fontSize:14,padding:"7px 0",outline:"none",boxSizing:"border-box",minWidth:0};
-  const btn={padding:"8px 16px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontFamily:F,fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:6,flexShrink:0};
-  const ghost={...btn,background:"transparent",color:T.tx3,border:`1.5px solid ${T.bd2}`};
+  const inp={border:"none",borderBottom:`1.5px solid ${T.bd2}`,background:"transparent",color:T.tx,fontFamily:F,fontSize:15,padding:"7px 0",outline:"none",boxSizing:"border-box",minWidth:0};
+  const btn={padding:"8px 18px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontFamily:F,fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:6,flexShrink:0};
   const secT={fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:700};
   const sec=(title,right,children)=>(
-    <div style={{marginTop:28,paddingTop:18,borderTop:`1px solid ${T.bd}`}}>
+    <div style={{marginTop:26,paddingTop:16,borderTop:`1px solid ${T.bd}`}}>
       <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:10,marginBottom:12}}>
         <span style={secT}>{title}</span>{right}
       </div>
       {children}
     </div>
   );
-  const xBtn=(onClick)=>(<button onClick={onClick} aria-label="Remove" style={{border:"none",background:"none",cursor:"pointer",color:T.tx4,fontSize:14,padding:"0 4px"}}>✕</button>);
 
-  /* focus: add many sessions, they add up */
+  /* focus: add hours, entries add up */
   const daySessions=sessions.filter(s=>s.date===date);
   const total=daySessions.reduce((a,s)=>a+s.duration,0);
   const met=total>=GOAL_MINS;
-  const[tag,setTag]=useState("");const[mins,setMins]=useState("");
-  const knownTags=[...new Set(sessions.map(s=>s.tag))].slice(-10);
-  const addSession=async()=>{const m=parseInt(mins);if(isNaN(m)||m<=0)return;const sv=await insertSession({tag:tag.trim()||"Focus",duration:m,date,ts:Date.now()});if(sv){setSessions(p=>[...p,sv]);setMins("");}};
+  const[hrs,setHrs]=useState("");
+  const addSession=async()=>{const h=parseFloat(hrs);if(isNaN(h)||h<=0)return;const sv=await insertSession({tag:"Focus",duration:Math.round(h*60),date,ts:Date.now()});if(sv){setSessions(p=>[...p,sv]);setHrs("");}};
   const delSession=async(id)=>{await deleteSession(id);setSessions(p=>p.filter(s=>s.id!==id));};
 
-  /* sleep: bed + wake */
+  /* sleep: start + end */
   const sl=sleepLogs.find(l=>l.date===date);
   const[bed,setBed]=useState((sl?.sleep_start||"23:00").slice(0,5));
   const[wake,setWake]=useState((sl?.wake_up||"06:30").slice(0,5));
@@ -242,28 +253,20 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,setH
   const sleepSaved=!!sl&&sl.total_mins===sleepMins;
   const saveSleep=async()=>{const sv=await upsertSleepLog(date,bed,wake,sleepMins);if(sv)setSleepLogs(p=>[sv,...p.filter(l=>l.date!==date)]);};
 
-  /* gym */
+  /* gym: yes / no */
   const gl=gymLogs.find(g=>g.date===date);
-  const[ex,setEx]=useState(gl?[...gl.exercises]:[]);
-  const[gnote,setGnote]=useState(gl?.note||"");
-  const[newEx,setNewEx]=useState("");
-  const addEx=()=>{if(!newEx.trim())return;setEx(p=>[...p,newEx.trim()]);setNewEx("");};
-  const saveGym=async()=>{if(ex.length===0&&!gnote.trim())return;const res=gl?await updateGymLog(gl.id,ex,gnote):await insertGymLog(date,ex,gnote);if(res)setGymLogs(p=>[res,...p.filter(g=>g.date!==date)]);};
-  const gymSaved=!!gl&&JSON.stringify(gl.exercises)===JSON.stringify(ex)&&(gl.note||"")===gnote;
+  const setGym=async(yes)=>{
+    if(yes&&!gl){const res=await insertGymLog(date,[],"");if(res)setGymLogs(p=>[res,...p.filter(g=>g.date!==date)]);}
+    if(!yes&&gl){await deleteGymLogDB(gl.id);setGymLogs(p=>p.filter(g=>g.date!==date));}
+  };
+  const seg=(on)=>({flex:1,padding:"12px 0",border:`1.5px solid ${on?T.tx:T.bd2}`,background:on?T.tx:"transparent",color:on?T.bg:T.tx3,fontFamily:F,fontSize:14,fontWeight:800,cursor:"pointer",borderRadius:8});
 
-  /* habits */
-  const activeHabits=habits.filter(h=>h.start_date<=date);
-  const doneIds=new Set(habitLogs.filter(l=>l.date===date).map(l=>l.habit_id));
-  const doneCount=activeHabits.filter(h=>doneIds.has(h.id)).length;
-  const toggleHabit=async(h)=>{const existing=habitLogs.find(l=>l.habit_id===h.id&&l.date===date);const res=await toggleHabitLog(h.id,date,!!existing);if(existing)setHabitLogs(p=>p.filter(l=>!(l.habit_id===h.id&&l.date===date)));else if(res)setHabitLogs(p=>[...p,res]);};
-
-  /* spending */
-  const dayEntries=spending.filter(e=>e.date===date);
-  const spendTotal=dayEntries.reduce((a,e)=>a+Number(e.amount),0);
-  const[lbl,setLbl]=useState("");const[amt,setAmt]=useState("");const[cat,setCat]=useState("need");
-  const addSpend=async()=>{const a=parseFloat(amt);if(isNaN(a)||a<=0||!lbl.trim())return;const sv=await insertSpending(date,a,lbl.trim(),cat);if(sv){setSpending(p=>[sv,...p]);setLbl("");setAmt("");}};
-  const delSpend=async(id)=>{await deleteSpendingDB(id);setSpending(p=>p.filter(e=>e.id!==id));};
-  const catColor=(c)=>c==="need"?GREEN:RED;
+  /* habits are tracked outside; read-only here */
+  const active=habits.filter(h=>h.start_date<=date);
+  const doneSet=new Set(habitLogs.filter(l=>l.date===date).map(l=>l.habit_id));
+  const doneCount=active.filter(h=>doneSet.has(h.id)).length;
+  const habitsAll=active.length===0||doneCount===active.length;
+  const green=met&&habitsAll;
 
   /* reflection */
   const refl=reflections[date]||{};
@@ -279,102 +282,110 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,setH
       <h1 style={{fontSize:mob?22:26,fontWeight:800,margin:0,letterSpacing:"-0.01em",color:T.tx,flex:1}}>{title}</h1>
       <button style={{...arrow,opacity:date>=today?0.2:1,pointerEvents:date>=today?"none":"auto"}} aria-label="Next day" onClick={()=>onGo(shift(1))}>›</button>
     </div>
-    <p style={{margin:"4px 0 0 6px",fontSize:14,color:T.tx3}}><span style={{fontWeight:800,color:met?GREEN:T.tx}}>{formatHM(total)}</span> focused · {doneCount}/{activeHabits.length} habits</p>
+    <p style={{margin:"4px 0 0 6px",fontSize:14,color:T.tx3}}>
+      Habits <b style={{color:habitsAll?GREEN:T.tx}}>{doneCount}/{active.length}</b> · {green?<b style={{color:GREEN}}>green day ✓</b>:"needs habits done + 3h focus"}
+    </p>
+
+    <div style={{marginTop:14}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:12,fontWeight:800,marginBottom:5}}>
+        <span style={{color:T.tx3}}>Focus</span>
+        <span style={{color:met?GREEN:T.tx}}>{Math.min(100,Math.round(total/GOAL_MINS*100))}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(total/60)} / {r1(GOAL_MINS/60)}h</span></span>
+      </div>
+      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${Math.min(100,total/GOAL_MINS*100)}%`,background:GREEN,borderRadius:3,transition:"width .4s ease"}}/></div>
+    </div>
 
     {goalsEl}
 
-    {/* 1 · FOCUS */}
-    {sec("⚡ Focus",<span style={{fontSize:13,fontWeight:800,color:met?GREEN:T.tx}}>{formatHM(total)} <span style={{color:T.tx3,fontWeight:600}}>/ {formatHM(GOAL_MINS)}</span></span>,<>
-      <div style={{height:4,background:T.bd,borderRadius:2,overflow:"hidden",marginBottom:12}}><div style={{height:"100%",width:`${Math.min(100,total/GOAL_MINS*100)}%`,background:met?GREEN:T.tx,transition:"width .3s"}}/></div>
+    {sec("⚡ Focus",<span style={{fontSize:14,fontWeight:800,color:met?GREEN:T.tx}}>{r1(total/60)}h</span>,<>
       {daySessions.map(s=>(<div key={s.id} style={{display:"flex",alignItems:"center",gap:10,padding:"6px 0",borderBottom:`1px solid ${T.bd}`}}>
-        <span style={{flex:1,fontSize:14,fontWeight:600,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.tag}</span>
-        <span style={{fontSize:14,fontWeight:700,color:T.tx2}}>{formatHM(s.duration)}</span>{xBtn(()=>delSession(s.id))}
+        <span style={{flex:1,fontSize:14,fontWeight:600,color:T.tx}}>{formatHM(s.duration)}</span>
+        <button onClick={()=>delSession(s.id)} aria-label="Remove" style={{border:"none",background:"none",cursor:"pointer",color:T.tx4,fontSize:14,padding:"0 4px"}}>✕</button>
       </div>))}
-      <div style={{display:"flex",gap:8,alignItems:"flex-end",marginTop:12,flexWrap:"wrap"}}>
-        <input list="fm-tags" value={tag} onChange={e=>setTag(e.target.value)} placeholder="What (optional)" style={{...inp,flex:"1 1 120px"}} onKeyDown={e=>e.key==="Enter"&&addSession()}/>
-        <datalist id="fm-tags">{knownTags.map(t=>(<option key={t} value={t}/>))}</datalist>
-        <input value={mins} onChange={e=>setMins(e.target.value)} placeholder="mins" type="number" inputMode="numeric" style={{...inp,width:70,textAlign:"right"}} onKeyDown={e=>e.key==="Enter"&&addSession()}/>
+      <div style={{display:"flex",gap:10,alignItems:"flex-end",marginTop:12}}>
+        <input value={hrs} onChange={e=>setHrs(e.target.value)} placeholder="hours, e.g. 1.5" type="number" step="0.25" inputMode="decimal" style={{...inp,flex:1}} onKeyDown={e=>e.key==="Enter"&&addSession()}/>
         <button onClick={addSession} style={btn}>+ Add</button>
       </div>
-      <div style={{display:"flex",gap:6,marginTop:10}}>{[30,45,60,90].map(m=>(<button key={m} onClick={()=>setMins(String(m))} style={{...ghost,padding:"4px 10px",fontSize:11}}>{m}m</button>))}</div>
     </>)}
 
-    {/* 2 · SLEEP */}
-    {sec("🌙 Sleep",<span style={{fontSize:13,fontWeight:800,color:sleepColor(sleepMins)}}>{formatHM(sleepMins)}</span>,<>
+    {sec("🌙 Sleep",<span style={{fontSize:14,fontWeight:800,color:T.tx}}>{r1(sleepMins/60)}h</span>,
       <div style={{display:"flex",gap:14,alignItems:"flex-end",flexWrap:"wrap"}}>
-        <label style={{display:"flex",flexDirection:"column",gap:4,fontSize:10,color:T.tx3,fontWeight:700}}>SLEEP START<input type="time" value={bed} onChange={e=>setBed(e.target.value)} style={{...inp,fontSize:18,fontWeight:700}}/></label>
-        <label style={{display:"flex",flexDirection:"column",gap:4,fontSize:10,color:T.tx3,fontWeight:700}}>WAKE UP<input type="time" value={wake} onChange={e=>setWake(e.target.value)} style={{...inp,fontSize:18,fontWeight:700}}/></label>
+        <label style={{display:"flex",flexDirection:"column",gap:4,fontSize:10,color:T.tx3,fontWeight:700}}>START<input type="time" value={bed} onChange={e=>setBed(e.target.value)} style={{...inp,fontSize:18,fontWeight:700}}/></label>
+        <label style={{display:"flex",flexDirection:"column",gap:4,fontSize:10,color:T.tx3,fontWeight:700}}>END<input type="time" value={wake} onChange={e=>setWake(e.target.value)} style={{...inp,fontSize:18,fontWeight:700}}/></label>
         <button onClick={saveSleep} disabled={sleepSaved} style={{...btn,opacity:sleepSaved?0.4:1}}>{sleepSaved?"Saved ✓":"Save"}</button>
       </div>
-    </>)}
+    )}
 
-    {/* 3 · GYM */}
-    {sec("🏋️ Gym",gymSaved?<span style={{fontSize:12,color:GREEN,fontWeight:700}}>Saved ✓</span>:null,<>
-      {ex.map((e,i)=>(<div key={i} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 0"}}><span style={{flex:1,fontSize:14,fontWeight:600,color:T.tx}}>{e}</span>{xBtn(()=>setEx(p=>p.filter((_,j)=>j!==i)))}</div>))}
-      <div style={{display:"flex",gap:8,alignItems:"flex-end",marginTop:6}}>
-        <input value={newEx} onChange={e=>setNewEx(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addEx()} placeholder="e.g. Bench 4×10 80kg" style={{...inp,flex:1}}/>
-        <button onClick={addEx} style={btn}>+</button>
+    {sec("🏋️ Gym",null,
+      <div style={{display:"flex",gap:10}}>
+        <button onClick={()=>setGym(true)} style={seg(!!gl)}>Yes</button>
+        <button onClick={()=>setGym(false)} style={seg(!gl)}>No</button>
       </div>
-      <input value={gnote} onChange={e=>setGnote(e.target.value)} placeholder="How was it? Energy, PRs..." style={{...inp,width:"100%",marginTop:10}}/>
-      <button onClick={saveGym} disabled={gymSaved} style={{...btn,marginTop:12,opacity:gymSaved?0.4:1}}>Save workout</button>
-    </>)}
+    )}
 
-    {/* 4 · HABITS */}
-    {sec("🔥 Habits",<span style={{fontSize:13,fontWeight:800,color:activeHabits.length>0&&doneCount===activeHabits.length?GREEN:T.tx}}>{doneCount}/{activeHabits.length}</span>,<>
-      {activeHabits.length===0&&<div style={{fontSize:13,color:T.tx4}}>No habits active on this day.</div>}
-      {activeHabits.map(h=>{const on=doneIds.has(h.id);return(<button key={h.id} onClick={()=>toggleHabit(h)} style={{display:"flex",alignItems:"center",gap:12,width:"100%",padding:"8px 0",border:"none",background:"none",cursor:"pointer",fontFamily:F,textAlign:"left"}}>
-        <span style={{width:22,height:22,borderRadius:"50%",border:on?"none":`1.5px solid ${T.bd2}`,background:on?GREEN:"transparent",color:"#fff",fontSize:13,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{on&&"✓"}</span>
-        <span style={{fontSize:18}}>{h.icon}</span><span style={{fontSize:14,fontWeight:600,color:on?T.tx3:T.tx}}>{h.name}</span>
-      </button>);})}
-    </>)}
-
-    {/* 5 · SPENDING */}
-    {sec("💸 Spending",spendTotal>0?<span style={{fontSize:13,fontWeight:800,color:T.tx}}>₹{Math.round(spendTotal).toLocaleString("en-IN")}</span>:null,<>
-      {dayEntries.map(e=>{const c=e.category==="want"?"waste":e.category;return(<div key={e.id} style={{display:"flex",alignItems:"center",gap:10,padding:"6px 0",borderBottom:`1px solid ${T.bd}`}}>
-        <span style={{flex:1,fontSize:14,fontWeight:600,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.label}</span>
-        <span style={{fontSize:14,fontWeight:700,color:catColor(c)}}>₹{Number(e.amount).toLocaleString("en-IN",{maximumFractionDigits:0})}</span>{xBtn(()=>delSpend(e.id))}
-      </div>);})}
-      <div style={{display:"flex",gap:8,alignItems:"flex-end",marginTop:12,flexWrap:"wrap"}}>
-        <input value={lbl} onChange={e=>setLbl(e.target.value)} placeholder="What for?" style={{...inp,flex:"1 1 120px"}} onKeyDown={e=>e.key==="Enter"&&addSpend()}/>
-        <input value={amt} onChange={e=>setAmt(e.target.value)} placeholder="₹" type="number" inputMode="decimal" style={{...inp,width:80,textAlign:"right"}} onKeyDown={e=>e.key==="Enter"&&addSpend()}/>
-        <button onClick={addSpend} style={btn}>+ Add</button>
-      </div>
-      <div style={{display:"flex",gap:6,marginTop:10}}>{[["need","Need"],["waste","Waste"]].map(([k,l])=>(<button key={k} onClick={()=>setCat(k)} style={{...ghost,padding:"4px 12px",fontSize:11,color:cat===k?catColor(k):T.tx3,borderColor:cat===k?catColor(k):T.bd2}}>{l}</button>))}</div>
-    </>)}
-
-    {/* 6 · REFLECTION */}
     {sec("💭 Reflection",null,
       <textarea value={note} onChange={e=>setNote(e.target.value)} onBlur={saveNote} placeholder="How was your day?" style={{...inp,width:"100%",minHeight:80,resize:"vertical",border:`1.5px solid ${T.bd2}`,borderRadius:8,padding:10,lineHeight:1.5}}/>
     )}
   </div>);
 }
 
-/* ───────────────── DASHBOARD (bubbles: year → quarter → month → week → day) ───────────────── */
-function Dashboard({sessions,setSessions,habits,habitLogs,setHabitLogs,sleepLogs,setSleepLogs,gymLogs,setGymLogs,spending,setSpending,reflections,setReflections,goalMap,setGoalMap,periodNotes,setPeriodNotes}){
+/* ───────────────── DASHBOARD ───────────────── */
+function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,gymLogs,setGymLogs,spending,setSpending,reflections,setReflections,goalMap,setGoalMap,periodNotes,setPeriodNotes}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
-  const[nav,setNav]=useState(()=>({level:"root",y:nowIST().getFullYear(),q:0,m:0,w:0,date:todayStr()}));
+  const today=todayStr();
+  /* opens on the current month */
+  const[nav,setNav]=useState(()=>{const n=nowIST();return{level:"weeks",y:n.getFullYear(),m:n.getMonth(),q:Math.floor(n.getMonth()/3),w:Math.floor((n.getDate()-1)/7),date:todayStr()};});
+  const[spendOpen,setSpendOpen]=useState(false);
+  const[spLbl,setSpLbl]=useState("");const[spAmt,setSpAmt]=useState("");
   const lvl=nav.level;
   const go=(level,patch)=>{setNav(n=>({...n,level,...(patch||{})}));window.scrollTo(0,0);};
-  const goDate=(date)=>{const[y,mo,d]=date.split("-").map(Number);const m=mo-1;setNav({level:"day",y,m,q:Math.floor(m/3),w:Math.min(3,Math.floor((d-1)/7)),date});window.scrollTo(0,0);};
+  const goDate=(date)=>{const[y,mo,d]=date.split("-").map(Number);const m=mo-1;setNav({level:"day",y,m,q:Math.floor(m/3),w:Math.floor((d-1)/7),date});window.scrollTo(0,0);};
 
   /* lookups */
-  const focusMap={};sessions.forEach(s=>{focusMap[s.date]=(focusMap[s.date]||0)+s.duration;});
-  const doneMap={};habitLogs.forEach(l=>{(doneMap[l.date]||(doneMap[l.date]=new Set())).add(l.habit_id);});
-  const allHabitsDone=(date)=>{const a=habits.filter(h=>h.start_date<=date);if(!a.length)return true;const s=doneMap[date];return!!s&&a.every(h=>s.has(h.id));};
+  const info=buildDayInfo(sessions,habits,habitLogs);
+  const gymSet=new Set(gymLogs.map(g=>g.date));
+  const sleepMap={};sleepLogs.forEach(l=>{sleepMap[l.date]=l.total_mins||0;});
 
-  /* focus stats. goal = 3h × days in range */
-  const weekBounds=(y,m,wk)=>[wk*7+1,wk<3?wk*7+7:daysIn(y,m)];
-  const rangeStat=(y,m,a,b)=>{let mins=0,logged=false;for(let d=a;d<=b;d++){const v=focusMap[isoDate(y,m,d)];if(v){mins+=v;logged=true;}}return{mins,goal:GOAL_MINS*(b-a+1),logged};};
-  const monthStat=(y,m)=>rangeStat(y,m,1,daysIn(y,m));
-  const weekStat=(y,m,wk)=>{const[a,b]=weekBounds(y,m,wk);return rangeStat(y,m,a,b);};
-  const mergeStat=(l)=>l.reduce((s,r)=>({mins:s.mins+r.mins,goal:s.goal+r.goal,logged:s.logged||r.logged}),{mins:0,goal:0,logged:false});
-  const quarterStat=(y,q)=>mergeStat([0,1,2].map(i=>monthStat(y,q*3+i)));
-  const yearStat=(y)=>mergeStat([0,1,2,3].map(q=>quarterStat(y,q)));
-  const numColor=(r)=>!r.logged?T.tx3:r.mins>=r.goal?GREEN:T.tx;
-
-  /* day circle colour: green = 3h + all habits · black = some focus · red = no focus · grey = upcoming/today empty */
-  const dayStatus=(date)=>{const today=todayStr();if(date<APP_START||date>today)return"n";const mins=focusMap[date]||0;if(mins===0)return date===today?"n":"r";return mins>=GOAL_MINS&&allHabitsDone(date)?"g":"b";};
-  const stCol={g:{bg:GREEN,fg:"#fff"},b:{bg:T.tx,fg:T.bg},r:{bg:RED,fg:"#fff"},n:{bg:T.bgH,fg:T.tx3}};
+  /* focus / gym / streak / sleep for any date range */
+  const rangeInfo=([a,b])=>{
+    let mins=0,days=0,gym=0,sSum=0,sN=0,best=0,run=0;
+    eachDate(a,b,(date)=>{
+      if(date>=APP_START&&date<=today)days++;
+      mins+=info.focus[date]||0;
+      if(gymSet.has(date))gym++;
+      if(sleepMap[date]>0){sSum+=sleepMap[date];sN++;}
+      if(info.isGreen(date)){run++;if(run>best)best=run;}else run=0;
+    });
+    return{mins,goal:GOAL_MINS*days,gym,sleep:sN?sSum/sN/60:0,streak:best};
+  };
+  const yR=(y)=>[isoDate(y,0,1),isoDate(y,11,31)];
+  const qR=(y,q)=>[isoDate(y,q*3,1),isoDate(y,q*3+2,daysIn(y,q*3+2))];
+  const mR=(y,m)=>[isoDate(y,m,1),isoDate(y,m,daysIn(y,m))];
+  const weekCount=(y,m)=>Math.ceil(daysIn(y,m)/7);
+  const wNums=(y,m,wk)=>[wk*7+1,Math.min(wk*7+7,daysIn(y,m))];
+  const wR=(y,m,wk)=>{const[a,b]=wNums(y,m,wk);return[isoDate(y,m,a),isoDate(y,m,b)];};
+  const wLabel=(y,m,wk)=>{const[a,b]=wNums(y,m,wk);return a===b?`${a}`:`${a}–${b}`;};
+  const phase=([a,b])=>b<today?"past":a>today?"future":"now";
+  /* how much of the period is over: 0 → 1 (half the year gone = half ring) */
+  const elapsed=([a,b])=>{if(b<today)return 1;if(a>today)return 0;return(daysBetween(a,today)+dayFrac())/(daysBetween(a,b)+1);};
+  const ringEl=(frac)=>{const C=2*Math.PI*47;return(
+    <svg viewBox="0 0 100 100" aria-hidden="true" style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none",transform:"rotate(-90deg)"}}>
+      <circle cx="50" cy="50" r="47" fill="none" stroke={T.bd} strokeWidth="3"/>
+      {frac>0&&<circle cx="50" cy="50" r="47" fill="none" stroke={T.tx} strokeWidth="3" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C*(1-Math.min(1,frac))}/>}
+    </svg>);};
+  /* focus completion bar: hours so far vs 3h x every day in the period */
+  const focusBar=(range)=>{
+    const[a,b]=range;const s=rangeInfo(range);
+    const start=a<APP_START?APP_START:a;
+    const days=b>=start?daysBetween(start,b)+1:0;
+    const target=GOAL_MINS*days;
+    const pct=target>0?Math.min(100,Math.round(s.mins/target*100)):0;
+    return(<div style={{marginTop:14}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:12,fontWeight:800,marginBottom:5}}>
+        <span style={{color:T.tx3}}>Focus</span>
+        <span style={{color:pct>=100?GREEN:T.tx}}>{pct}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(s.mins/60)} / {r1(target/60)}h</span></span>
+      </div>
+      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:GREEN,borderRadius:3,transition:"width .4s ease"}}/></div>
+    </div>);};
 
   /* goals (3 round bullets) + notes */
   const blank=()=>[{t:"",d:false},{t:"",d:false},{t:"",d:false}];
@@ -388,44 +399,94 @@ function Dashboard({sessions,setSessions,habits,habitLogs,setHabitLogs,sleepLogs
       </li>))}
     </ul>);};
   const noteBlock=(key,label,ph)=>(
-    <div style={{marginTop:32}}>
+    <div style={{marginTop:28}}>
       <div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:700,marginBottom:8}}>{label}</div>
       <textarea value={periodNotes[key]||""} onChange={e=>setPeriodNotes(p=>({...p,[key]:e.target.value}))} onBlur={()=>upsertPeriodNote(key,periodNotes[key]||"")} placeholder={ph} style={{width:"100%",minHeight:80,resize:"vertical",border:`1.5px solid ${T.bd2}`,borderRadius:8,padding:10,background:"transparent",color:T.tx,fontFamily:F,fontSize:14,lineHeight:1.5,outline:"none",boxSizing:"border-box"}}/>
     </div>);
 
-  /* bubbles */
-  const sizes={xl:mob?200:230,lg:mob?136:156,md:mob?108:132};
-  const bubble=(label,r,size,onClick)=>{const px=sizes[size];return(
-    <button key={label} className="fm-bub" onClick={onClick} style={{width:px,height:px,borderRadius:"50%",border:`1.5px solid ${T.bd2}`,background:T.bg2,color:T.tx,fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:8}}>
-      <span style={{fontSize:14,color:T.tx3,fontWeight:700}}>{label}</span>
-      <span style={{fontSize:size==="xl"?46:size==="lg"?30:26,fontWeight:800,lineHeight:1.1,color:numColor(r)}}>{r.logged?r1(r.mins/60):"–"}</span>
-      <span style={{fontSize:12,color:T.tx3}}>of {r1(r.goal/60)}h</span>
-    </button>);};
-  const head=(title,r)=>(<>
-    <h1 style={{fontSize:28,fontWeight:800,margin:"24px 0 2px",letterSpacing:"-0.01em",color:T.tx}}>{title}</h1>
-    <p style={{margin:0,fontSize:14,color:T.tx3}}><span style={{fontWeight:800,color:numColor(r)}}>{r.logged?r1(r.mins/60):"–"}</span> of {r1(r.goal/60)}h focused</p>
-  </>);
-  const stage={display:"flex",flexWrap:"wrap",gap:20,justifyContent:"center",alignItems:"center",padding:"36px 0 12px"};
+  /* averages: focus · gym · streak · sleep (sits above the notes) */
+  const statsBlock=(range)=>{const s=rangeInfo(range);
+    const cells=[
+      ["Focus",s.mins>0?`${r1(s.mins/60)}h`:"–",s.goal>0&&s.mins>=s.goal?GREEN:T.tx],
+      ["Gym",s.gym>0?`${s.gym} days`:"–",T.tx],
+      ["Streak",s.streak>0?`${s.streak} days`:"–",T.tx],
+      ["Avg sleep",s.sleep>0?`${r1(s.sleep)}h`:"–",T.tx],
+    ];
+    return(<div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginTop:24}}>
+      {cells.map(([l,v,c])=>(<div key={l} style={{padding:"10px 8px",borderRadius:10,background:T.bg2,textAlign:"center",minWidth:0}}>
+        <div style={{fontSize:11,color:T.tx3,fontWeight:700}}>{l}</div>
+        <div style={{fontSize:mob?14:16,fontWeight:800,color:c,marginTop:2,whiteSpace:"nowrap"}}>{v}</div>
+      </div>))}
+    </div>);};
+
+  /* one-line row of bubbles. past = filled · now = thick ring · future = greyed */
+  const bubbleRow=(items)=>{
+    const n=items.length;
+    const fs=n>=5?{l:11,n:16}:n===4?{l:12,n:20}:n===3?{l:13,n:24}:{l:15,n:46};
+    const maxW=n>=5?110:n===4?150:n===3?170:220;
+    return(<div style={{display:"flex",flexWrap:"nowrap",gap:8,justifyContent:"center",padding:"28px 0 4px"}}>
+      {items.map(it=>{
+        const s=rangeInfo(it.range);const ph=phase(it.range);
+        const logged=s.mins>0;
+        const numC=ph==="future"?T.tx4:!logged?T.tx3:s.goal>0&&s.mins>=s.goal?GREEN:T.tx;
+        const look=ph==="future"?{border:`1.5px dashed ${T.bd2}`,background:"transparent",opacity:0.55}:ph==="now"?{border:`1.5px solid ${T.bd2}`,background:T.bg}:{border:`1.5px solid ${T.bd2}`,background:T.bgH};
+        return(<div key={it.label} style={{position:"relative",flex:"0 0 auto",width:`calc((100% - ${8*(n-1)}px)/${n})`,maxWidth:maxW,aspectRatio:"1 / 1",minWidth:0}}>
+        <button className="fm-bub" onClick={it.onClick} aria-label={`${it.label} ${ph}`} style={{...look,position:"absolute",inset:"5%",borderRadius:"50%",color:T.tx,fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
+          <span style={{fontSize:fs.l,color:T.tx3,fontWeight:700}}>{it.label}</span>
+          <span style={{fontSize:fs.n,fontWeight:800,lineHeight:1.1,color:numC}}>{ph==="future"?"–":logged?r1(s.mins/60):"–"}</span>
+        </button>
+        {ringEl(elapsed(it.range))}
+        </div>);})}
+    </div>);};
+
+  const title=(t)=>(<h1 style={{fontSize:28,fontWeight:800,margin:"24px 0 0",letterSpacing:"-0.01em",color:T.tx}}>{t}</h1>);
   const arrow={border:"none",background:"none",cursor:"pointer",color:T.tx,fontSize:26,padding:"0 6px",lineHeight:1,fontFamily:F};
+
+  /* monthly spending (optional, collapsed) */
+  const spendingBlock=(y,m)=>{
+    const pre=`${y}-${pad(m+1)}`;
+    const rows=spending.filter(e=>e.date.startsWith(pre)).sort((a,b)=>b.date.localeCompare(a.date));
+    const sum=rows.reduce((a,e)=>a+Number(e.amount),0);
+    const spDate=pre===today.slice(0,7)?today:isoDate(y,m,1);
+    const add=async()=>{const a=parseFloat(spAmt);if(isNaN(a)||a<=0||!spLbl.trim())return;const sv=await insertSpending(spDate,a,spLbl.trim(),"need");if(sv){setSpending(p=>[sv,...p]);setSpLbl("");setSpAmt("");}};
+    const del=async(id)=>{await deleteSpendingDB(id);setSpending(p=>p.filter(e=>e.id!==id));};
+    const inp={border:"none",borderBottom:`1.5px solid ${T.bd2}`,background:"transparent",color:T.tx,fontFamily:F,fontSize:14,padding:"7px 0",outline:"none",minWidth:0,boxSizing:"border-box"};
+    return(<div style={{marginTop:24}}>
+      <button onClick={()=>setSpendOpen(o=>!o)} style={{display:"flex",width:"100%",alignItems:"center",justifyContent:"space-between",border:`1.5px solid ${T.bd2}`,background:"transparent",borderRadius:10,padding:"12px 14px",cursor:"pointer",fontFamily:F,color:T.tx}}>
+        <span style={{fontSize:13,fontWeight:700}}>Spending <span style={{color:T.tx3,fontWeight:600}}>(optional)</span></span>
+        <span style={{fontSize:14,fontWeight:800}}>{sum>0?`₹${Math.round(sum).toLocaleString("en-IN")} `:""}<span style={{color:T.tx3}}>{spendOpen?"▴":"▾"}</span></span>
+      </button>
+      {spendOpen&&(<div style={{padding:"10px 4px 0"}}>
+        {rows.map(e=>(<div key={e.id} style={{display:"flex",alignItems:"center",gap:10,padding:"6px 0",borderBottom:`1px solid ${T.bd}`}}>
+          <span style={{fontSize:12,color:T.tx3,width:44}}>{new Date(e.date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</span>
+          <span style={{flex:1,fontSize:14,fontWeight:600,color:T.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.label}</span>
+          <span style={{fontSize:14,fontWeight:700,color:T.tx}}>₹{Number(e.amount).toLocaleString("en-IN",{maximumFractionDigits:0})}</span>
+          <button onClick={()=>del(e.id)} aria-label="Remove" style={{border:"none",background:"none",cursor:"pointer",color:T.tx4,fontSize:14,padding:"0 4px"}}>✕</button>
+        </div>))}
+        <div style={{display:"flex",gap:8,alignItems:"flex-end",marginTop:12}}>
+          <input value={spLbl} onChange={e=>setSpLbl(e.target.value)} placeholder="What for?" style={{...inp,flex:1}} onKeyDown={e=>e.key==="Enter"&&add()}/>
+          <input value={spAmt} onChange={e=>setSpAmt(e.target.value)} placeholder="₹" type="number" inputMode="decimal" style={{...inp,width:80,textAlign:"right"}} onKeyDown={e=>e.key==="Enter"&&add()}/>
+          <button onClick={add} style={{padding:"8px 16px",border:`2px solid ${T.bd3}`,background:T.btn,color:T.btnT,fontFamily:F,fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:6}}>+</button>
+        </div>
+      </div>)}
+    </div>);};
 
   /* breadcrumbs */
   const order=["root","quarters","months","weeks","days","day"];const idx=order.indexOf(lvl);
-  const crumbs=[{l:String(nav.y),to:()=>go("root")}];
-  if(idx>=1)crumbs.push({l:"Quarters",to:()=>go("quarters")});
-  if(idx>=2)crumbs.push({l:`Q${nav.q+1}`,to:()=>go("months")});
-  if(idx>=3)crumbs.push({l:MONTHS[nav.m],to:()=>go("weeks")});
-  if(idx>=4)crumbs.push({l:`Week ${nav.w+1}`,to:()=>go("days")});
-  if(idx>=5)crumbs.push({l:new Date(nav.date+"T12:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric"}),to:()=>{}});
-
   const y=nav.y,m=nav.m,wk=nav.w,q=nav.q;
-  const legendDot=(c,t)=>(<span key={t} style={{display:"inline-flex",alignItems:"center",gap:6}}><i style={{width:10,height:10,borderRadius:"50%",background:c,display:"inline-block"}}/>{t}</span>);
+  const crumbs=[{l:String(y),to:()=>go("root")}];
+  if(idx>=1)crumbs.push({l:"Quarters",to:()=>go("quarters")});
+  if(idx>=2)crumbs.push({l:`Q${q+1}`,to:()=>go("months")});
+  if(idx>=3)crumbs.push({l:MONTHS[m],to:()=>go("weeks")});
+  if(idx>=4)crumbs.push({l:wLabel(y,m,wk),to:()=>go("days")});
+  if(idx>=5)crumbs.push({l:new Date(nav.date+"T12:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric"}),to:()=>{}});
 
   return(<div style={{fontFamily:F,color:T.tx}}>
     <style>{`
       @keyframes fmPop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
-      .fm-bub,.fm-day{animation:fmPop .25s ease-out;transition:transform .15s,border-color .15s}
-      .fm-bub:hover{transform:scale(1.05);border-color:${T.tx}!important}
-      .fm-day:hover{transform:scale(1.08)}
+      .fm-bub,.fm-day{animation:fmPop .25s ease-out;transition:transform .15s}
+      .fm-bub:hover{transform:scale(1.05)}
+      .fm-day:hover:not(:disabled){transform:scale(1.08)}
       @media (prefers-reduced-motion:reduce){.fm-bub,.fm-day{animation:none;transition:none}}
     `}</style>
 
@@ -434,7 +495,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,setHabitLogs,sleepLogs
         {i>0&&<span style={{color:T.tx4}}>/</span>}
         {i===crumbs.length-1?<span style={{color:T.tx,fontWeight:700,padding:"2px 4px"}}>{c.l}</span>:<button onClick={c.to} style={{border:"none",background:"none",cursor:"pointer",color:T.tx3,fontFamily:F,fontSize:13,fontWeight:600,padding:"2px 4px"}}>{c.l}</button>}
       </span>))}
-      <button onClick={()=>goDate(todayStr())} style={{marginLeft:"auto",border:`1.5px solid ${T.bd2}`,background:"none",borderRadius:20,cursor:"pointer",color:T.tx,fontFamily:F,fontSize:12,fontWeight:700,padding:"4px 12px"}}>Today</button>
+      <button onClick={()=>goDate(today)} style={{marginLeft:"auto",border:`1.5px solid ${T.bd2}`,background:"none",borderRadius:20,cursor:"pointer",color:T.tx,fontFamily:F,fontSize:12,fontWeight:700,padding:"4px 12px"}}>Today</button>
     </nav>
 
     {lvl==="root"&&(<>
@@ -443,49 +504,64 @@ function Dashboard({sessions,setSessions,habits,habitLogs,setHabitLogs,sleepLogs
         <h1 style={{fontSize:28,fontWeight:800,margin:0,color:T.tx}}>{y}</h1>
         <button style={arrow} aria-label="Next year" onClick={()=>go("root",{y:y+1})}>›</button>
       </div>
-      <p style={{margin:"2px 0 0",fontSize:14,color:T.tx3}}><span style={{fontWeight:800,color:numColor(yearStat(y))}}>{yearStat(y).logged?r1(yearStat(y).mins/60):"–"}</span> of {r1(yearStat(y).goal/60)}h focused</p>
-      {goalsBlock(`y${y}`)}
-      <div style={stage}>{bubble(String(y),yearStat(y),"xl",()=>go("quarters"))}</div>
+      {focusBar(yR(y))}{goalsBlock(`y${y}`)}
+      {bubbleRow([{label:String(y),range:yR(y),onClick:()=>go("quarters")}])}
+      {statsBlock(yR(y))}
     </>)}
 
     {lvl==="quarters"&&(<>
-      {head(String(y),yearStat(y))}{goalsBlock(`y${y}`)}
-      <div style={stage}>{[0,1,2,3].map(i=>bubble(`Q${i+1}`,quarterStat(y,i),"lg",()=>go("months",{q:i})))}</div>
+      {title(String(y))}{focusBar(yR(y))}{goalsBlock(`y${y}`)}
+      {bubbleRow([0,1,2,3].map(i=>({label:`Q${i+1}`,range:qR(y,i),onClick:()=>go("months",{q:i})})))}
+      {statsBlock(yR(y))}
     </>)}
 
     {lvl==="months"&&(<>
-      {head(`Q${q+1}`,quarterStat(y,q))}{goalsBlock(`q${y}-${q+1}`)}
-      <div style={stage}>{[0,1,2].map(i=>{const mm=q*3+i;return bubble(MONTHS[mm],monthStat(y,mm),"lg",()=>go("weeks",{m:mm}));})}</div>
+      {title(`Q${q+1}`)}{focusBar(qR(y,q))}{goalsBlock(`q${y}-${q+1}`)}
+      {bubbleRow([0,1,2].map(i=>{const mm=q*3+i;return{label:MONTHS[mm],range:mR(y,mm),onClick:()=>go("weeks",{m:mm})};}))}
+      {statsBlock(qR(y,q))}
     </>)}
 
     {lvl==="weeks"&&(<>
-      {head(MONTHS[m],monthStat(y,m))}{goalsBlock(`m${y}-${pad(m+1)}`)}
-      <div style={stage}>{[0,1,2,3].map(i=>bubble(`Week ${i+1}`,weekStat(y,m,i),"md",()=>go("days",{w:i})))}</div>
+      {title(MONTHS[m])}{focusBar(mR(y,m))}{goalsBlock(`m${y}-${pad(m+1)}`)}
+      {bubbleRow([...Array(weekCount(y,m)).keys()].map(i=>({label:wLabel(y,m,i),range:wR(y,m,i),onClick:()=>go("days",{w:i})})))}
+      {statsBlock(mR(y,m))}
+      {spendingBlock(y,m)}
       {noteBlock(`mn${y}-${pad(m+1)}`,"Monthly note","How did the month go?")}
     </>)}
 
-    {lvl==="days"&&(()=>{const[a,b]=weekBounds(y,m,wk);const list=[];for(let d=a;d<=b;d++)list.push(d);return(<>
-      {head(`Week ${wk+1}`,weekStat(y,m,wk))}{goalsBlock(`w${y}-${pad(m+1)}-${wk+1}`)}
-      <div style={{display:"flex",flexWrap:"wrap",gap:"14px 12px",justifyContent:"center",padding:"32px 0 14px"}}>
-        {list.map(d=>{const date=isoDate(y,m,d);const st=dayStatus(date);const mins=focusMap[date]||0;const c=stCol[st];const wd=new Date(y,m,d).toLocaleDateString("en-GB",{weekday:"short"});return(
-          <div key={d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:5,width:64}}>
-            <button className="fm-day" onClick={()=>goDate(date)} aria-label={date} style={{width:60,height:60,borderRadius:"50%",border:date===todayStr()?`3px solid ${T.bg}`:"none",outline:date===todayStr()?`2px solid ${T.tx}`:"none",background:c.bg,color:c.fg,fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1.15,padding:0}}>
-              <span style={{fontSize:18,fontWeight:800}}>{d}</span>
-              <span style={{fontSize:10,opacity:0.9,minHeight:12}}>{mins>0?`${r1(mins/60)}h`:""}</span>
-            </button>
+    {lvl==="days"&&(()=>{const[a,b]=wNums(y,m,wk);const list=[];for(let d=a;d<=b;d++)list.push(d);return(<>
+      {title(`${wLabel(y,m,wk)} ${MONTHS[m]}`)}{focusBar(wR(y,m,wk))}{goalsBlock(`w${y}-${pad(m+1)}-${wk+1}`)}
+      <div style={{display:"flex",flexWrap:"nowrap",gap:6,justifyContent:"center",padding:"28px 0 4px"}}>
+        {list.map(d=>{
+          const date=isoDate(y,m,d);const future=date>today;const isNow=date===today;
+          const mins=info.focus[date]||0;
+          let bg=T.bgH,fg=T.tx3;
+          if(!future&&date>=APP_START){
+            if(mins===0){if(!isNow){bg=RED;fg="#fff";}}
+            else if(info.isGreen(date)){bg=GREEN;fg="#fff";}
+            else{bg=T.tx;fg=T.bg;}
+          }
+          const wd=new Date(y,m,d).toLocaleDateString("en-GB",{weekday:"short"});
+          const ringFrac=future?0:isNow?dayFrac():1;
+          return(<div key={d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,width:"calc((100% - 36px)/7)",maxWidth:64,flex:"0 0 auto"}}>
+            <div style={{position:"relative",width:"100%",aspectRatio:"1 / 1"}}>
+              <button className="fm-day" disabled={future} onClick={()=>goDate(date)} aria-label={date} style={{position:"absolute",inset:"9%",borderRadius:"50%",border:future?`1.5px dashed ${T.bd2}`:"none",opacity:future?0.5:1,background:future?"transparent":bg,color:future?T.tx4:fg,fontFamily:F,cursor:future?"default":"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1.1,padding:0,minWidth:0}}>
+                <span style={{fontSize:mob?13:17,fontWeight:800}}>{d}</span>
+                <span style={{fontSize:mob?8:10,opacity:0.9,minHeight:10}}>{mins>0&&!future?`${r1(mins/60)}h`:""}</span>
+              </button>
+              {ringEl(ringFrac)}
+            </div>
             <span style={{fontSize:11,color:T.tx3}}>{wd}</span>
           </div>);})}
       </div>
-      <div style={{display:"flex",flexWrap:"wrap",gap:"6px 18px",justifyContent:"center",fontSize:12,color:T.tx3}}>
-        {legendDot(GREEN,"3h + all habits")}{legendDot(T.tx,"some focus")}{legendDot(RED,"no focus")}{legendDot(T.bgH,"upcoming")}
-      </div>
+      {statsBlock(wR(y,m,wk))}
       {noteBlock(`wn${y}-${pad(m+1)}-${wk+1}`,"Weekly note","How did the week go?")}
     </>);})()}
 
     {lvl==="day"&&(<DayScreen key={nav.date} date={nav.date} onGo={goDate} goalsEl={goalsBlock(`d${nav.date}`)}
-      sessions={sessions} setSessions={setSessions} habits={habits} habitLogs={habitLogs} setHabitLogs={setHabitLogs}
+      sessions={sessions} setSessions={setSessions} habits={habits} habitLogs={habitLogs}
       sleepLogs={sleepLogs} setSleepLogs={setSleepLogs} gymLogs={gymLogs} setGymLogs={setGymLogs}
-      spending={spending} setSpending={setSpending} reflections={reflections} setReflections={setReflections}/>)}
+      reflections={reflections} setReflections={setReflections}/>)}
   </div>);
 }
 
@@ -529,9 +605,10 @@ export default function App(){
   const habitsOk=habits.length>0&&habits.every(h=>habitLogs.some(l=>l.habit_id===h.id&&l.date===today));
   const locked=!habitsOk;
 
+  const dayInfo=buildDayInfo(sessions,habits,habitLogs);
   const streak=(()=>{
-    const dt=getDayTotals(sessions);let s=0;const d=new Date(todayStr()+"T12:00:00");
-    while(true){const k=dateToStr(d);if((dt[k]||0)>=GOAL_MINS){s++;d.setDate(d.getDate()-1);}else if(k===todayStr()){d.setDate(d.getDate()-1);}else break;}
+    let s=0;const d=new Date(todayStr()+"T12:00:00");
+    while(true){const k=dateToStr(d);if(dayInfo.isGreen(k)){s++;d.setDate(d.getDate()-1);}else if(k===todayStr()){d.setDate(d.getDate()-1);}else break;}
     return s;
   })();
 
