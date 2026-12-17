@@ -33,6 +33,7 @@ function useWindowWidth(){const[w,setW]=useState(window.innerWidth);useEffect(()
 
 const F="'Nunito', sans-serif";
 const GREEN="#2A9D8F", RED="#E63946", AMBER="#F4A261", AMBER_TX="#1a1a1a";
+const REST="#457B9D", REST_MAX=3;   // rest-day colour + rest days allowed per month
 const GOAL_MINS=180;            // 3h focus per day = goal
 const APP_START="2026-05-24";   // first tracked day
 
@@ -84,15 +85,15 @@ const MONTHS=["January","February","March","April","May","June","July","August",
 const calcSleepMins=(start,wake)=>{const[sh,sm]=start.split(":").map(Number);const[wh,wm]=wake.split(":").map(Number);let s=sh*60+sm;let w=wh*60+wm;if(w<=s)w+=1440;return w-s;};
 
 function eachDate(a,b,fn){const d=new Date(a+"T12:00:00");const e=new Date(b+"T12:00:00");while(d<=e){fn(dateToStr(d));d.setDate(d.getDate()+1);}}
-/* A day is GREEN when focus >= 3h AND every active habit is done that day. Green days make the streak. */
-function buildDayInfo(sessions,habits,habitLogs){
+/* A day is GREEN when focus >= 3h AND every active habit is done. A rest day also counts (keeps the streak). */
+function buildDayInfo(sessions,habits,habitLogs,restSet){
   const focus={};sessions.forEach(s=>{focus[s.date]=(focus[s.date]||0)+s.duration;});
   const done={};habitLogs.forEach(l=>{(done[l.date]||(done[l.date]=new Set())).add(l.habit_id);});
   const habitsDone=(date)=>{const a=habits.filter(h=>h.start_date<=date);if(!a.length)return true;const s=done[date];return!!s&&a.every(h=>s.has(h.id));};
-  const isGreen=(date)=>(focus[date]||0)>=GOAL_MINS&&habitsDone(date);
-  return{focus,habitsDone,isGreen};
+  const isRest=(date)=>!!restSet&&restSet.has(date);
+  const isGreen=(date)=>isRest(date)||((focus[date]||0)>=GOAL_MINS&&habitsDone(date));
+  return{focus,habitsDone,isGreen,isRest};
 }
-
 const daysBetween=(a,b)=>Math.round((new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/86400000);
 const dayFrac=()=>{const n=nowIST();return(n.getHours()*60+n.getMinutes())/1440;};
 
@@ -101,10 +102,16 @@ function ThemeToggle({isDark,onToggle}){
   return(<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 4px",fontFamily:F}}><span style={{fontSize:12,fontWeight:600,color:isDark?"#aaa":"#666"}}>{isDark?"🌙 Dark":"☀️ Light"}</span><button onClick={onToggle} style={{width:44,height:24,borderRadius:12,border:"none",background:isDark?"#fff":"#000",position:"relative",cursor:"pointer",transition:"background 0.3s ease"}}><div style={{width:18,height:18,borderRadius:"50%",background:isDark?"#000":"#fff",position:"absolute",top:3,left:isDark?22:4,transition:"left 0.3s ease",boxShadow:"0 1px 3px rgba(0,0,0,0.2)"}}/></button></div>);
 }
 
-function TopNavBar({sessions,streak,streakState,onMenuClick,locked}){
+function TopNavBar({sessions,streak,streakState,restSet,onMenuClick,locked}){
   const T=useT();const[visible,setVisible]=useState(true);const lastY=useRef(0);const w=useWindowWidth();const mob=w<480;
   useEffect(()=>{const h=()=>{const y=window.scrollY;if(y>lastY.current&&y>60)setVisible(false);else setVisible(true);lastY.current=y;};window.addEventListener("scroll",h,{passive:true});return()=>window.removeEventListener("scroll",h);},[]);
-  const dt=getDayTotals(sessions);const mx=Object.values(dt).length>0?Math.max(...Object.values(dt)):0;
+  /* avg focus per day this year (from the later of 1 Jan or your start date, up to today) */
+  const yr=nowIST().getFullYear();const yStart=`${yr}-01-01`>APP_START?`${yr}-01-01`:APP_START;
+  let restInYear=0;if(restSet)restSet.forEach(d=>{if(d>=yStart&&d<=todayStr())restInYear++;});
+  const yDays=Math.max(1,daysBetween(yStart,todayStr())+1-restInYear);
+  const yMins=sessions.filter(s=>s.date.startsWith(String(yr))&&s.date>=yStart).reduce((a,s)=>a+s.duration,0);
+  const avgDay=yMins/yDays;
+  const avgCol=avgDay>=GOAL_MINS?GREEN:avgDay>=GOAL_MINS*0.8?AMBER:RED;
   const pillCol={green:[GREEN,"#fff"],amber:[AMBER,AMBER_TX],red:[RED,"#fff"],none:[T.bg3,T.tx3]}[streakState||"none"];
   const barStyle={position:"fixed",top:0,left:0,right:0,zIndex:1000,background:T.nav,borderBottom:`1px solid ${T.bd}`,transform:visible?"translateY(0)":"translateY(-100%)",transition:"transform 0.35s ease",padding:mob?"8px 10px":"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",fontFamily:F,boxShadow:visible?T.navSh:"none"};
   if(locked){
@@ -124,7 +131,7 @@ function TopNavBar({sessions,streak,streakState,onMenuClick,locked}){
         <button onClick={onMenuClick} aria-label="Menu" style={{border:"none",background:"none",cursor:"pointer",padding:4,display:"flex",alignItems:"center",justifyContent:"center"}}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={T.tx} strokeWidth="2.5" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <span style={{fontSize:mob?11:13,fontWeight:700,display:"flex",alignItems:"center",gap:4,color:T.tx}}><span>⚡</span><span>{formatHM(mx)}</span><span style={{fontWeight:400,fontSize:mob?8:10,color:T.tx3}}>max</span></span>
+        <span style={{fontSize:mob?11:13,fontWeight:700,display:"flex",alignItems:"center",gap:4,color:T.tx}}><span>⚡</span><span style={{color:avgCol}}>{r1(avgDay/60)}h</span><span style={{fontWeight:600,fontSize:mob?8:10,color:avgCol,opacity:0.85}}>avg/day · {yr}</span></span>
       </div>
       {!mob&&(<div style={{flex:1,textAlign:"center",fontSize:13,fontWeight:700,color:T.tx2,fontStyle:"italic",padding:"0 12px"}}>"Flow State is Fragile"</div>)}
       <div style={{display:"flex",alignItems:"center",gap:5,background:pillCol[0],color:pillCol[1],padding:mob?"5px 10px":"6px 14px",borderRadius:30,fontSize:mob?12:13,fontWeight:700}}>
@@ -174,7 +181,7 @@ async function exportToExcel(sessions,reflections){const XLSX=await import("xlsx
 
 /* ───────────────── HABITS (the unlock gate) ───────────────── */
 const HABIT_ICONS=["🎯","📚","💪","🏃","🧘","💧","🥗","😴","☕","🧠","✍️","🎨","🎵","💻","🌱","⚡","🔥","🌟","📖","🏋️","🚴","🧗","🏊","🧹","📝","🎧","🌞","🙏","💰","📅"];
-function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
+function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked,rest}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const[showAdd,setShowAdd]=useState(false);
   const[nName,setNName]=useState("");const[nIcon,setNIcon]=useState("🎯");const[nStart,setNStart]=useState(todayStr());
@@ -201,6 +208,11 @@ function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
   return(<div style={{fontFamily:F}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20,gap:10,flexWrap:"wrap"}}><div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:600}}>🔥 Habit Streaks</div><button onClick={()=>setShowAdd(!showAdd)} style={{padding:"10px 18px",border:`2px solid ${T.bd3}`,background:showAdd?"transparent":T.btn,color:showAdd?T.tx:T.btnT,fontSize:12,fontFamily:F,fontWeight:700,cursor:"pointer"}}>{showAdd?"✕":"+ New Habit"}</button></div>
 
+    {rest&&(<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:16,padding:"8px 12px",border:`1.5px solid ${rest.today?REST:T.bd2}`,borderRadius:10}}>
+      <span style={{fontSize:12,fontWeight:700,color:T.tx3}}>🛌 Rest days · <b style={{color:rest.left>0?T.tx:RED}}>{rest.left}</b>/{rest.max} left this month</span>
+      <button onClick={rest.onToggle} disabled={!rest.today&&rest.left<=0} style={{border:`1.5px solid ${rest.today?REST:T.bd3}`,background:rest.today?REST:"transparent",color:rest.today?"#fff":T.tx,borderRadius:20,padding:"5px 12px",fontSize:11,fontWeight:800,fontFamily:F,cursor:(!rest.today&&rest.left<=0)?"default":"pointer",opacity:(!rest.today&&rest.left<=0)?0.4:1}}>{rest.today?"Resting today ✓":"Rest today"}</button>
+    </div>)}
+
     {locked && totalHabits>0 && (
       <div style={{background:T.rR,border:`2px solid ${T.rRB}`,borderRadius:12,padding:mob?"12px":"14px 18px",marginBottom:20,fontFamily:F}}>
         <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}>
@@ -216,7 +228,7 @@ function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
 }
 
 /* ───────────────── DAY SCREEN (simplest: focus · sleep · gym · note) ───────────────── */
-function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,reflections,setReflections}){
+function DayScreen({date,isRest,goalsEl,onGo,sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,reflections,setReflections}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const today=todayStr();
   const shift=(n)=>{const d=new Date(date+"T12:00:00");d.setDate(d.getDate()+n);return dateToStr(d);};
@@ -253,7 +265,7 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
   const doneSet=new Set(habitLogs.filter(l=>l.date===date).map(l=>l.habit_id));
   const doneCount=active.filter(h=>doneSet.has(h.id)).length;
   const habitsAll=active.length===0||doneCount===active.length;
-  const green=met&&habitsAll;
+  const green=isRest||(met&&habitsAll);
 
   /* reflection */
   const refl=reflections[date]||{};
@@ -267,10 +279,10 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
     <div style={{display:"flex",alignItems:"center",gap:6,marginTop:20}}>
       <button style={arrow} aria-label="Previous day" onClick={()=>onGo(shift(-1))}>‹</button>
       <h1 style={{fontSize:mob?22:26,fontWeight:800,margin:0,letterSpacing:"-0.01em",color:T.tx,flex:1}}>{title}</h1>
-      <button style={{...arrow,opacity:date>=today?0.2:1,pointerEvents:date>=today?"none":"auto"}} aria-label="Next day" onClick={()=>onGo(shift(1))}>›</button>
+      <button style={arrow} aria-label="Next day" onClick={()=>onGo(shift(1))}>›</button>
     </div>
     <p style={{margin:"4px 0 0 6px",fontSize:14,color:T.tx3}}>
-      Habits <b style={{color:habitsAll?GREEN:T.tx}}>{doneCount}/{active.length}</b> · {green?<b style={{color:GREEN}}>green day ✓</b>:"needs habits done + 3h focus"}
+      Habits <b style={{color:habitsAll?GREEN:T.tx}}>{doneCount}/{active.length}</b> · {isRest?<b style={{color:REST}}>rest day · streak safe</b>:green?<b style={{color:GREEN}}>green day ✓</b>:"needs habits done + 3h focus"}
     </p>
 
     <div style={{marginTop:14}}>
@@ -309,11 +321,12 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
 }
 
 /* ───────────────── DASHBOARD ───────────────── */
-function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,spending,setSpending,reflections,setReflections,goalMap,setGoalMap,periodNotes,setPeriodNotes}){
+function Dashboard({restSet,sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,spending,setSpending,reflections,setReflections,goalMap,setGoalMap,periodNotes,setPeriodNotes}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const today=todayStr();
   /* opens on the current month */
   const[nav,setNav]=useState(()=>{const n=nowIST();return{level:"weeks",y:n.getFullYear(),m:n.getMonth(),q:Math.floor(n.getMonth()/3),w:Math.floor((n.getDate()-1)/7),date:todayStr()};});
+  const tapRef=useRef(null);
   const[spendOpen,setSpendOpen]=useState(false);
   const[spLbl,setSpLbl]=useState("");const[spAmt,setSpAmt]=useState("");
   const lvl=nav.level;
@@ -321,7 +334,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
   const goDate=(date)=>{const[y,mo,d]=date.split("-").map(Number);const m=mo-1;setNav({level:"day",y,m,q:Math.floor(m/3),w:Math.floor((d-1)/7),date});window.scrollTo(0,0);};
 
   /* lookups */
-  const info=buildDayInfo(sessions,habits,habitLogs);
+  const info=buildDayInfo(sessions,habits,habitLogs,restSet);
   /* gym comes from the habit whose name has "gym" (or "workout") in it */
   const gymHabit=habits.find(h=>/gym|workout/i.test(h.name));
   const gymSet=new Set(gymHabit?habitLogs.filter(l=>l.habit_id===gymHabit.id).map(l=>l.date):[]);
@@ -332,11 +345,11 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
   const rangeInfo=([a,b])=>{
     let mins=0,days=0,expected=0,gym=0,sSum=0,sN=0,best=0,run=0;
     eachDate(a,b,(date)=>{
-      if(date>=APP_START&&date<=today){days++;expected+=date<today?GOAL_MINS:GOAL_MINS*df;}
+      if(date>=APP_START&&date<=today&&!restSet.has(date)){days++;expected+=date<today?GOAL_MINS:GOAL_MINS*df;}
       mins+=info.focus[date]||0;
       if(gymSet.has(date))gym++;
       if(sleepMap[date]>0){sSum+=sleepMap[date];sN++;}
-      if(info.isGreen(date)){run++;if(run>best)best=run;}else run=0;
+      if(date<=today&&info.isGreen(date)){run++;if(run>best)best=run;}else run=0;
     });
     return{mins,days,expected,gym,sleep:sN?sSum/sN/60:0,streak:best};
   };
@@ -368,7 +381,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
   const focusBar=(range)=>{
     const[a,b]=range;const s=rangeInfo(range);
     const start=a<APP_START?APP_START:a;
-    const days=b>=start?daysBetween(start,b)+1:0;
+    let days=0;if(b>=start)eachDate(start,b,(d)=>{if(!restSet.has(d))days++;});
     const target=GOAL_MINS*days;
     const pct=target>0?Math.min(100,Math.round(s.mins/target*100)):0;
     const pc=colOf(paceOf(range).c);
@@ -391,6 +404,18 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
         <input value={x.t} onChange={e=>setGoal(key,i,{...x,t:e.target.value},false)} onBlur={()=>saveGoal(key,i)} placeholder={`Goal ${i+1}`} aria-label={`Goal ${i+1}`} style={{flex:1,minWidth:0,border:"none",borderBottom:"1px solid transparent",background:"none",outline:"none",fontFamily:F,fontSize:15,fontWeight:600,color:x.d?T.tx3:T.tx,textDecoration:x.d?"line-through":"none",padding:"6px 0"}}/>
       </li>))}
     </ul>);};
+  const goalsDone=(key)=>{const g=goalMap[key];return!!g&&g.length===3&&g.every(x=>x.d&&x.t.trim()!=="");};
+  /* small weekly line: hours per day still needed to hit the week */
+  const needLine=(range)=>{
+    const[a,b]=range;if(b<today)return null;
+    const from=a>today?a:today;let left=0,target=0;
+    eachDate(a,b,(d)=>{if(restSet.has(d))return;if(d>=APP_START)target+=GOAL_MINS;if(d>=from)left++;});
+    if(left===0)return null;
+    const rem=Math.max(0,target-rangeInfo(range).mins);
+    if(rem<=0)return(<div style={{marginTop:6,fontSize:11,color:GREEN,fontWeight:700}}>Week target reached ✓</div>);
+    const per=rem/left;const col=per<=GOAL_MINS?GREEN:per<=GOAL_MINS*1.34?AMBER:RED;
+    return(<div style={{marginTop:6,fontSize:11,color:T.tx3}}>Need <b style={{color:col}}>{r1(per/60)}h/day</b> for {left} more day{left>1?"s":""}</div>);
+  };
   const noteBlock=(key,label,ph)=>(
     <div style={{marginTop:28}}>
       <div style={{fontSize:11,textTransform:"uppercase",letterSpacing:"0.15em",color:T.tx3,fontWeight:700,marginBottom:8}}>{label}</div>
@@ -412,7 +437,13 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
       </div>))}
     </div>);};
 
-  /* one-line row of bubbles. green / amber / red by pace · future = white, disabled */
+  /* single tap = it.onClick · double tap = it.onDouble (only if given) */
+  const tap=(it)=>()=>{
+    if(!it.onDouble){it.onClick();return;}
+    if(tapRef.current){clearTimeout(tapRef.current);tapRef.current=null;it.onDouble();}
+    else{tapRef.current=setTimeout(()=>{tapRef.current=null;it.onClick();},260);}
+  };
+  /* one-line row of bubbles. green / amber / red by pace · all 3 goals done = green + ✓ · future = white */
   const bubbleRow=(items)=>{
     const n=items.length;
     const fs=n>=5?{l:11,n:16}:n===4?{l:12,n:20}:n===3?{l:13,n:24}:{l:15,n:46};
@@ -420,14 +451,22 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
     return(<div style={{display:"flex",flexWrap:"nowrap",gap:8,justifyContent:"center",padding:"28px 0 4px"}}>
       {items.map(it=>{
         const s=rangeInfo(it.range);const pc=paceOf(it.range);const future=pc.ph==="future";
-        const fill=colOf(pc.c);
+        const done=!future&&!!it.goalKey&&goalsDone(it.goalKey);
+        const fill=done?GREEN:colOf(pc.c);
         const bg=future?"transparent":fill||T.bgH;
-        const fg=future?T.tx4:fill?(pc.c==="a"?AMBER_TX:"#fff"):T.tx3;
+        const fg=future?T.tx4:fill?(fill===AMBER?AMBER_TX:"#fff"):T.tx3;
         const look=future?{border:`1.5px dashed ${T.bd2}`,opacity:0.6}:{border:"none"};
+        const hrs=future?"–":s.mins>0?r1(s.mins/60):s.days>0?"0":"–";
         return(<div key={it.label} style={{position:"relative",flex:"0 0 auto",width:`calc((100% - ${8*(n-1)}px)/${n})`,maxWidth:maxW,aspectRatio:"1 / 1",minWidth:0}}>
-          <button className="fm-bub" disabled={future} onClick={it.onClick} aria-label={`${it.label} ${future?"upcoming":""}`} style={{...look,background:bg,color:fg,position:"absolute",inset:"5%",borderRadius:"50%",fontFamily:F,cursor:future?"default":"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
-            <span style={{fontSize:fs.l,fontWeight:700,opacity:0.85}}>{it.label}</span>
-            <span style={{fontSize:fs.n,fontWeight:800,lineHeight:1.1}}>{future?"–":s.mins>0?r1(s.mins/60):s.days>0?"0":"–"}</span>
+          <button className="fm-bub" onClick={tap(it)} aria-label={`${it.label}${future?" upcoming":""}${done?" goals done":""}`} style={{...look,background:bg,color:fg,position:"absolute",inset:"5%",borderRadius:"50%",fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
+            {done?(<>
+              <span style={{fontSize:fs.l,fontWeight:700,opacity:0.85}}>{it.label}</span>
+              <span style={{fontSize:fs.n+6,fontWeight:800,lineHeight:1}}>✓</span>
+              <span style={{fontSize:fs.l,fontWeight:700,opacity:0.9,minHeight:fs.l}}>{s.mins>0?`${r1(s.mins/60)}h`:""}</span>
+            </>):(<>
+              <span style={{fontSize:fs.l,fontWeight:700,opacity:0.85}}>{it.label}</span>
+              <span style={{fontSize:fs.n,fontWeight:800,lineHeight:1.1}}>{hrs}</span>
+            </>)}
           </button>
           {ringEl(elapsed(it.range))}
         </div>);})}
@@ -469,6 +508,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
   const order=["root","quarters","months","weeks","days","day"];const idx=order.indexOf(lvl);
   const y=nav.y,m=nav.m,wk=nav.w,q=nav.q;
   const crumbs=[{l:String(y),to:()=>go("root")}];
+  if(lvl==="heat")crumbs.push({l:"Year map",to:()=>{}});
   if(idx>=1)crumbs.push({l:"Quarters",to:()=>go("quarters")});
   if(idx>=2)crumbs.push({l:`Q${q+1}`,to:()=>go("months")});
   if(idx>=3)crumbs.push({l:MONTHS[m],to:()=>go("weeks")});
@@ -499,49 +539,89 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
         <button style={arrow} aria-label="Next year" onClick={()=>go("root",{y:y+1})}>›</button>
       </div>
       {focusBar(yR(y))}{goalsBlock(`y${y}`)}
-      {bubbleRow([{label:String(y),range:yR(y),onClick:()=>go("quarters")}])}
+      {bubbleRow([{label:String(y),range:yR(y),goalKey:`y${y}`,onClick:()=>go("quarters"),onDouble:()=>go("heat")}])}
+      <p style={{textAlign:"center",fontSize:11,color:T.tx3,margin:"6px 0 0"}}>Tap for quarters · double-tap for the year map</p>
       {statsBlock(yR(y))}
     </>)}
 
+    {lvl==="heat"&&(()=>{
+      let g=0,am=0,rd=0,rs=0;
+      const col=(date)=>{
+        if(date>today||date<APP_START)return T.bgH;
+        if(restSet.has(date)){rs++;return REST;}
+        const mins=info.focus[date]||0;
+        if(mins>=GOAL_MINS){g++;return GREEN;}
+        if(mins>0){am++;return AMBER;}
+        if(date===today)return T.bgH;
+        rd++;return RED;
+      };
+      const cells=[];
+      MONTHS.forEach((mn,mi)=>{
+        cells.push(<span key={`l${mi}`} style={{fontSize:10,color:T.tx3,fontWeight:700}}>{mn.slice(0,3)}</span>);
+        for(let d=1;d<=31;d++){
+          if(d>daysIn(y,mi)){cells.push(<span key={`${mi}-${d}`}/>);continue;}
+          const date=isoDate(y,mi,d);
+          cells.push(<button key={`${mi}-${d}`} onClick={()=>goDate(date)} aria-label={date} style={{aspectRatio:"1 / 1",width:"100%",padding:0,border:"none",borderRadius:2,background:col(date),outline:date===today?`2px solid ${T.tx}`:"none",outlineOffset:1,cursor:"pointer",opacity:date>today?0.5:1}}/>);
+        }
+      });
+      const dot=(c,t)=>(<span key={t} style={{display:"inline-flex",alignItems:"center",gap:5}}><i style={{width:9,height:9,borderRadius:2,background:c,display:"inline-block"}}/>{t}</span>);
+      return(<>
+        {title(`${y} map`)}
+        <p style={{margin:"2px 0 0",fontSize:13,color:T.tx3}}>Every day, by focus. Tap a square to open that day.</p>
+        <div style={{display:"grid",gridTemplateColumns:"30px repeat(31,1fr)",gap:2,marginTop:20,alignItems:"center"}}>{cells}</div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:"6px 16px",marginTop:18,fontSize:12,color:T.tx3,fontWeight:700}}>
+          {dot(GREEN,`${g} · 3h+`)}{dot(AMBER,`${am} · some`)}{dot(RED,`${rd} · none`)}{dot(REST,`${rs} · rest`)}
+        </div>
+      </>);
+    })()}
+
     {lvl==="quarters"&&(<>
       {title(String(y))}{focusBar(yR(y))}{goalsBlock(`y${y}`)}
-      {bubbleRow([0,1,2,3].map(i=>({label:`Q${i+1}`,range:qR(y,i),onClick:()=>go("months",{q:i})})))}
+      {bubbleRow([0,1,2,3].map(i=>({label:`Q${i+1}`,range:qR(y,i),goalKey:`q${y}-${i+1}`,onClick:()=>go("months",{q:i})})))}
       {statsBlock(yR(y))}
     </>)}
 
     {lvl==="months"&&(<>
       {title(`Q${q+1}`)}{focusBar(qR(y,q))}{goalsBlock(`q${y}-${q+1}`)}
-      {bubbleRow([0,1,2].map(i=>{const mm=q*3+i;return{label:MONTHS[mm],range:mR(y,mm),onClick:()=>go("weeks",{m:mm})};}))}
+      {bubbleRow([0,1,2].map(i=>{const mm=q*3+i;return{label:MONTHS[mm],range:mR(y,mm),goalKey:`m${y}-${pad(mm+1)}`,onClick:()=>go("weeks",{m:mm})};}))}
       {statsBlock(qR(y,q))}
     </>)}
 
     {lvl==="weeks"&&(<>
       {title(MONTHS[m])}{focusBar(mR(y,m))}{goalsBlock(`m${y}-${pad(m+1)}`)}
-      {bubbleRow([...Array(weekCount(y,m)).keys()].map(i=>({label:`W${i+1}`,range:wR(y,m,i),onClick:()=>go("days",{w:i})})))}
+      {bubbleRow([...Array(weekCount(y,m)).keys()].map(i=>({label:`W${i+1}`,range:wR(y,m,i),goalKey:`w${y}-${pad(m+1)}-${i+1}`,onClick:()=>go("days",{w:i})})))}
       {statsBlock(mR(y,m))}
       {spendingBlock(y,m)}
       {noteBlock(`mn${y}-${pad(m+1)}`,"Monthly note","How did the month go?")}
     </>)}
 
     {lvl==="days"&&(()=>{const[a,b]=wNums(y,m,wk);const list=[];for(let d=a;d<=b;d++)list.push(d);return(<>
-      {title(`${wLabel(y,m,wk)} ${MONTHS[m]}`)}{focusBar(wR(y,m,wk))}{goalsBlock(`w${y}-${pad(m+1)}-${wk+1}`)}
+      {title(`${wLabel(y,m,wk)} ${MONTHS[m]}`)}{focusBar(wR(y,m,wk))}{needLine(wR(y,m,wk))}{goalsBlock(`w${y}-${pad(m+1)}-${wk+1}`)}
       <div style={{display:"flex",flexWrap:"nowrap",gap:6,justifyContent:"center",padding:"28px 0 4px"}}>
         {list.map(d=>{
           const date=isoDate(y,m,d);const future=date>today;const isNow=date===today;
           const mins=info.focus[date]||0;
           let bg=T.bgH,fg=T.tx3;
+          const isRestD=restSet.has(date);const gDone=!future&&goalsDone(`d${date}`);
           if(!future&&date>=APP_START){
-            if(mins===0){if(!isNow){bg=RED;fg="#fff";}}
+            if(isRestD){bg=REST;fg="#fff";}
+            else if(mins===0){if(!isNow){bg=RED;fg="#fff";}}
             else if(info.isGreen(date)){bg=GREEN;fg="#fff";}
             else{bg=AMBER;fg=AMBER_TX;}
           }
+          if(gDone){bg=GREEN;fg="#fff";}
           const wd=new Date(y,m,d).toLocaleDateString("en-GB",{weekday:"short"});
           const ringFrac=future?0:isNow?dayFrac():1;
           return(<div key={d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,width:"calc((100% - 36px)/7)",maxWidth:64,flex:"0 0 auto"}}>
             <div style={{position:"relative",width:"100%",aspectRatio:"1 / 1"}}>
-              <button className="fm-day" disabled={future} onClick={()=>goDate(date)} aria-label={date} style={{position:"absolute",inset:"9%",borderRadius:"50%",border:future?`1.5px dashed ${T.bd2}`:"none",opacity:future?0.5:1,background:future?"transparent":bg,color:future?T.tx4:fg,fontFamily:F,cursor:future?"default":"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1.1,padding:0,minWidth:0}}>
-                <span style={{fontSize:mob?13:17,fontWeight:800}}>{d}</span>
-                <span style={{fontSize:mob?8:10,opacity:0.9,minHeight:10}}>{mins>0&&!future?`${r1(mins/60)}h`:""}</span>
+              <button className="fm-day" onClick={()=>goDate(date)} aria-label={date} style={{position:"absolute",inset:"9%",borderRadius:"50%",border:future?`1.5px dashed ${T.bd2}`:"none",opacity:future?0.5:1,background:future?"transparent":bg,color:future?T.tx4:fg,fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1.1,padding:0,minWidth:0}}>
+                {gDone?(<>
+                  <span style={{fontSize:mob?8:9,opacity:0.85}}>{d}</span>
+                  <span style={{fontSize:mob?16:20,fontWeight:800,lineHeight:1}}>✓</span>
+                </>):(<>
+                  <span style={{fontSize:mob?13:17,fontWeight:800}}>{d}</span>
+                  <span style={{fontSize:mob?8:10,opacity:0.9,minHeight:10}}>{mins>0&&!future?`${r1(mins/60)}h`:isRestD&&!future?"rest":""}</span>
+                </>)}
               </button>
               {ringEl(ringFrac)}
             </div>
@@ -552,7 +632,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
       {noteBlock(`wn${y}-${pad(m+1)}-${wk+1}`,"Weekly note","How did the week go?")}
     </>);})()}
 
-    {lvl==="day"&&(<DayScreen key={nav.date} date={nav.date} onGo={goDate} goalsEl={goalsBlock(`d${nav.date}`)}
+    {lvl==="day"&&(<DayScreen key={nav.date} date={nav.date} isRest={restSet.has(nav.date)} onGo={goDate} goalsEl={goalsBlock(`d${nav.date}`)}
       sessions={sessions} setSessions={setSessions} habits={habits} habitLogs={habitLogs}
       sleepLogs={sleepLogs} setSleepLogs={setSleepLogs}
       reflections={reflections} setReflections={setReflections}/>)}
@@ -595,10 +675,17 @@ export default function App(){
 
   /* unlock rule: every habit done today */
   const today=todayStr();
-  const habitsOk=habits.length>0&&habits.every(h=>habitLogs.some(l=>l.habit_id===h.id&&l.date===today));
+  /* rest days live in period_notes as key "rest<date>" = "1" (max 3 per month) */
+  const restSet=new Set(Object.keys(periodNotes).filter(k=>k.startsWith("rest")&&periodNotes[k]==="1").map(k=>k.slice(4)));
+  const restUsed=[...restSet].filter(d=>d.startsWith(today.slice(0,7))).length;
+  const restLeft=Math.max(0,REST_MAX-restUsed);
+  const restToday=restSet.has(today);
+  const toggleRest=()=>{if(!restToday&&restLeft<=0)return;const k=`rest${today}`;const v=restToday?"":"1";setPeriodNotes(p=>({...p,[k]:v}));upsertPeriodNote(k,v);};
+  const restProps={left:restLeft,max:REST_MAX,today:restToday,onToggle:toggleRest};
+  const habitsOk=restToday||(habits.length>0&&habits.every(h=>habitLogs.some(l=>l.habit_id===h.id&&l.date===today)));
   const locked=!habitsOk;
 
-  const dayInfo=buildDayInfo(sessions,habits,habitLogs);
+  const dayInfo=buildDayInfo(sessions,habits,habitLogs,restSet);
   const streak=(()=>{
     let s=0;const d=new Date(todayStr()+"T12:00:00");
     while(true){const k=dateToStr(d);if(dayInfo.isGreen(k)){s++;d.setDate(d.getDate()-1);}else if(k===todayStr()){d.setDate(d.getDate()-1);}else break;}
@@ -620,15 +707,15 @@ export default function App(){
   return(
     <ThemeContext.Provider value={T}>
       <div style={{minHeight:"100vh",background:T.bg,color:T.tx,paddingTop:56,paddingBottom:40,fontFamily:F}}>
-        <TopNavBar sessions={sessions} streak={streak} streakState={streakState} onMenuClick={()=>{if(!locked)setMenuOpen(true);}} locked={locked}/>
+        <TopNavBar sessions={sessions} streak={streak} streakState={streakState} restSet={restSet} onMenuClick={()=>{if(!locked)setMenuOpen(true);}} locked={locked}/>
         {!locked&&(<SettingsPanel open={menuOpen} onClose={()=>setMenuOpen(false)} onLogout={handleLogout} isDark={isDark} onToggleTheme={toggleTheme} onManageHabits={()=>setManageHabits(true)} onExport={()=>exportToExcel(sessions,reflections)} canExport={sessions.length>0}/>)}
         <div style={{maxWidth:760,margin:"0 auto",padding:"20px 16px"}}>
-          {locked&&(<HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs} locked={true}/>)}
+          {locked&&(<HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs} locked={true} rest={restProps}/>)}
           {!locked&&manageHabits&&(<>
             <button onClick={()=>setManageHabits(false)} style={{border:"none",background:"none",cursor:"pointer",color:T.tx3,fontFamily:F,fontSize:13,fontWeight:700,padding:"0 0 14px"}}>← Back to dashboard</button>
-            <HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs} locked={false}/>
+            <HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs} locked={false} rest={restProps}/>
           </>)}
-          {!locked&&!manageHabits&&(<Dashboard
+          {!locked&&!manageHabits&&(<Dashboard restSet={restSet}
             sessions={sessions} setSessions={setSessions} habits={habits} habitLogs={habitLogs} setHabitLogs={setHabitLogs}
             sleepLogs={sleepLogs} setSleepLogs={setSleepLogs}
             spending={spending} setSpending={setSpending} reflections={reflections} setReflections={setReflections}
