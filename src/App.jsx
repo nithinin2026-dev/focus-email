@@ -32,7 +32,7 @@ function useT(){return useContext(ThemeContext);}
 function useWindowWidth(){const[w,setW]=useState(window.innerWidth);useEffect(()=>{const h=()=>setW(window.innerWidth);window.addEventListener("resize",h);return()=>window.removeEventListener("resize",h);},[]);return w;}
 
 const F="'Nunito', sans-serif";
-const GREEN="#2A9D8F", RED="#E63946";
+const GREEN="#2A9D8F", RED="#E63946", AMBER="#F4A261", AMBER_TX="#1a1a1a";
 const GOAL_MINS=180;            // 3h focus per day = goal
 const APP_START="2026-05-24";   // first tracked day
 
@@ -62,12 +62,6 @@ async function upsertSleepLog(date,sleepStart,wakeUp,totalMins){const u=await ui
 async function loadSpending(){const{data,error}=await supabase.from("spending").select("*").order("date",{ascending:false});if(error)return[];return data;}
 async function insertSpending(date,amount,label,category){const u=await uid();if(!u)return null;const{data,error}=await supabase.from("spending").insert({user_id:u,date,amount,label,category}).select().single();if(error)return null;return data;}
 async function deleteSpendingDB(id){await supabase.from("spending").delete().eq("id",id);}
-
-async function loadGymLogs(){const{data,error}=await supabase.from("gym_logs").select("*").order("date",{ascending:false});if(error)return[];return data.map(r=>({...r,exercises:typeof r.exercises==="string"?JSON.parse(r.exercises||"[]"):(r.exercises||[])}));}
-async function insertGymLog(date,exercises,note){const u=await uid();if(!u)return null;const{data,error}=await supabase.from("gym_logs").insert({user_id:u,date,exercises:JSON.stringify(exercises),note}).select().single();if(error)return null;return{...data,exercises:JSON.parse(data.exercises||"[]")};}
-async function updateGymLog(id,exercises,note){const{data,error}=await supabase.from("gym_logs").update({exercises:JSON.stringify(exercises),note}).eq("id",id).select().single();if(error)return null;return{...data,exercises:JSON.parse(data.exercises||"[]")};}
-
-async function deleteGymLogDB(id){await supabase.from("gym_logs").delete().eq("id",id);}
 
 /* NEW: 3 bullet goals per year / quarter / month / week / day, and week + month notes */
 async function loadBulletGoals(){const{data,error}=await supabase.from("bullet_goals").select("*");if(error)return{};const m={};data.forEach(r=>{if(!m[r.scope_key])m[r.scope_key]=[{t:"",d:false},{t:"",d:false},{t:"",d:false}];if(r.idx>=0&&r.idx<3)m[r.scope_key][r.idx]={t:r.text||"",d:!!r.done};});return m;}
@@ -107,10 +101,11 @@ function ThemeToggle({isDark,onToggle}){
   return(<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 4px",fontFamily:F}}><span style={{fontSize:12,fontWeight:600,color:isDark?"#aaa":"#666"}}>{isDark?"🌙 Dark":"☀️ Light"}</span><button onClick={onToggle} style={{width:44,height:24,borderRadius:12,border:"none",background:isDark?"#fff":"#000",position:"relative",cursor:"pointer",transition:"background 0.3s ease"}}><div style={{width:18,height:18,borderRadius:"50%",background:isDark?"#000":"#fff",position:"absolute",top:3,left:isDark?22:4,transition:"left 0.3s ease",boxShadow:"0 1px 3px rgba(0,0,0,0.2)"}}/></button></div>);
 }
 
-function TopNavBar({sessions,streak,onMenuClick,locked}){
+function TopNavBar({sessions,streak,streakState,onMenuClick,locked}){
   const T=useT();const[visible,setVisible]=useState(true);const lastY=useRef(0);const w=useWindowWidth();const mob=w<480;
   useEffect(()=>{const h=()=>{const y=window.scrollY;if(y>lastY.current&&y>60)setVisible(false);else setVisible(true);lastY.current=y;};window.addEventListener("scroll",h,{passive:true});return()=>window.removeEventListener("scroll",h);},[]);
   const dt=getDayTotals(sessions);const mx=Object.values(dt).length>0?Math.max(...Object.values(dt)):0;
+  const pillCol={green:[GREEN,"#fff"],amber:[AMBER,AMBER_TX],red:[RED,"#fff"],none:[T.bg3,T.tx3]}[streakState||"none"];
   const barStyle={position:"fixed",top:0,left:0,right:0,zIndex:1000,background:T.nav,borderBottom:`1px solid ${T.bd}`,transform:visible?"translateY(0)":"translateY(-100%)",transition:"transform 0.35s ease",padding:mob?"8px 10px":"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",fontFamily:F,boxShadow:visible?T.navSh:"none"};
   if(locked){
     return(
@@ -132,7 +127,7 @@ function TopNavBar({sessions,streak,onMenuClick,locked}){
         <span style={{fontSize:mob?11:13,fontWeight:700,display:"flex",alignItems:"center",gap:4,color:T.tx}}><span>⚡</span><span>{formatHM(mx)}</span><span style={{fontWeight:400,fontSize:mob?8:10,color:T.tx3}}>max</span></span>
       </div>
       {!mob&&(<div style={{flex:1,textAlign:"center",fontSize:13,fontWeight:700,color:T.tx2,fontStyle:"italic",padding:"0 12px"}}>"Flow State is Fragile"</div>)}
-      <div style={{display:"flex",alignItems:"center",gap:5,background:streak>0?T.btn:T.bg3,color:streak>0?T.btnT:T.tx3,padding:mob?"5px 10px":"6px 14px",borderRadius:30,fontSize:mob?12:13,fontWeight:700}}>
+      <div style={{display:"flex",alignItems:"center",gap:5,background:pillCol[0],color:pillCol[1],padding:mob?"5px 10px":"6px 14px",borderRadius:30,fontSize:mob?12:13,fontWeight:700}}>
         <span style={{fontSize:mob?14:16}}>{streak>0?"🔥":"○"}</span>
         <span>{streak}</span>
         <span style={{fontWeight:400,fontSize:mob?8:10,opacity:0.8}}>{streak===1?"day":"days"}</span>
@@ -221,7 +216,7 @@ function HabitsPage({habits,setHabits,habitLogs,setHabitLogs,locked}){
 }
 
 /* ───────────────── DAY SCREEN (simplest: focus · sleep · gym · note) ───────────────── */
-function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,gymLogs,setGymLogs,reflections,setReflections}){
+function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,reflections,setReflections}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const today=todayStr();
   const shift=(n)=>{const d=new Date(date+"T12:00:00");d.setDate(d.getDate()+n);return dateToStr(d);};
@@ -253,14 +248,6 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
   const sleepSaved=!!sl&&sl.total_mins===sleepMins;
   const saveSleep=async()=>{const sv=await upsertSleepLog(date,bed,wake,sleepMins);if(sv)setSleepLogs(p=>[sv,...p.filter(l=>l.date!==date)]);};
 
-  /* gym: yes / no */
-  const gl=gymLogs.find(g=>g.date===date);
-  const setGym=async(yes)=>{
-    if(yes&&!gl){const res=await insertGymLog(date,[],"");if(res)setGymLogs(p=>[res,...p.filter(g=>g.date!==date)]);}
-    if(!yes&&gl){await deleteGymLogDB(gl.id);setGymLogs(p=>p.filter(g=>g.date!==date));}
-  };
-  const seg=(on)=>({flex:1,padding:"12px 0",border:`1.5px solid ${on?T.tx:T.bd2}`,background:on?T.tx:"transparent",color:on?T.bg:T.tx3,fontFamily:F,fontSize:14,fontWeight:800,cursor:"pointer",borderRadius:8});
-
   /* habits are tracked outside; read-only here */
   const active=habits.filter(h=>h.start_date<=date);
   const doneSet=new Set(habitLogs.filter(l=>l.date===date).map(l=>l.habit_id));
@@ -289,9 +276,9 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
     <div style={{marginTop:14}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:12,fontWeight:800,marginBottom:5}}>
         <span style={{color:T.tx3}}>Focus</span>
-        <span style={{color:met?GREEN:T.tx}}>{Math.min(100,Math.round(total/GOAL_MINS*100))}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(total/60)} / {r1(GOAL_MINS/60)}h</span></span>
+        <span style={{color:met?GREEN:total>0?AMBER:T.tx}}>{Math.min(100,Math.round(total/GOAL_MINS*100))}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(total/60)} / {r1(GOAL_MINS/60)}h</span></span>
       </div>
-      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${Math.min(100,total/GOAL_MINS*100)}%`,background:GREEN,borderRadius:3,transition:"width .4s ease"}}/></div>
+      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${Math.min(100,total/GOAL_MINS*100)}%`,background:met?GREEN:AMBER,borderRadius:3,transition:"width .4s ease"}}/></div>
     </div>
 
     {goalsEl}
@@ -315,13 +302,6 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
       </div>
     )}
 
-    {sec("🏋️ Gym",null,
-      <div style={{display:"flex",gap:10}}>
-        <button onClick={()=>setGym(true)} style={seg(!!gl)}>Yes</button>
-        <button onClick={()=>setGym(false)} style={seg(!gl)}>No</button>
-      </div>
-    )}
-
     {sec("💭 Reflection",null,
       <textarea value={note} onChange={e=>setNote(e.target.value)} onBlur={saveNote} placeholder="How was your day?" style={{...inp,width:"100%",minHeight:80,resize:"vertical",border:`1.5px solid ${T.bd2}`,borderRadius:8,padding:10,lineHeight:1.5}}/>
     )}
@@ -329,7 +309,7 @@ function DayScreen({date,goalsEl,onGo,sessions,setSessions,habits,habitLogs,slee
 }
 
 /* ───────────────── DASHBOARD ───────────────── */
-function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,gymLogs,setGymLogs,spending,setSpending,reflections,setReflections,goalMap,setGoalMap,periodNotes,setPeriodNotes}){
+function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs,spending,setSpending,reflections,setReflections,goalMap,setGoalMap,periodNotes,setPeriodNotes}){
   const T=useT();const w=useWindowWidth();const mob=w<480;
   const today=todayStr();
   /* opens on the current month */
@@ -342,20 +322,23 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
 
   /* lookups */
   const info=buildDayInfo(sessions,habits,habitLogs);
-  const gymSet=new Set(gymLogs.map(g=>g.date));
+  /* gym comes from the habit whose name has "gym" (or "workout") in it */
+  const gymHabit=habits.find(h=>/gym|workout/i.test(h.name));
+  const gymSet=new Set(gymHabit?habitLogs.filter(l=>l.habit_id===gymHabit.id).map(l=>l.date):[]);
+  const df=dayFrac();
   const sleepMap={};sleepLogs.forEach(l=>{sleepMap[l.date]=l.total_mins||0;});
 
   /* focus / gym / streak / sleep for any date range */
   const rangeInfo=([a,b])=>{
-    let mins=0,days=0,gym=0,sSum=0,sN=0,best=0,run=0;
+    let mins=0,days=0,expected=0,gym=0,sSum=0,sN=0,best=0,run=0;
     eachDate(a,b,(date)=>{
-      if(date>=APP_START&&date<=today)days++;
+      if(date>=APP_START&&date<=today){days++;expected+=date<today?GOAL_MINS:GOAL_MINS*df;}
       mins+=info.focus[date]||0;
       if(gymSet.has(date))gym++;
       if(sleepMap[date]>0){sSum+=sleepMap[date];sN++;}
       if(info.isGreen(date)){run++;if(run>best)best=run;}else run=0;
     });
-    return{mins,goal:GOAL_MINS*days,gym,sleep:sN?sSum/sN/60:0,streak:best};
+    return{mins,days,expected,gym,sleep:sN?sSum/sN/60:0,streak:best};
   };
   const yR=(y)=>[isoDate(y,0,1),isoDate(y,11,31)];
   const qR=(y,q)=>[isoDate(y,q*3,1),isoDate(y,q*3+2,daysIn(y,q*3+2))];
@@ -367,6 +350,15 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
   const phase=([a,b])=>b<today?"past":a>today?"future":"now";
   /* how much of the period is over: 0 → 1 (half the year gone = half ring) */
   const elapsed=([a,b])=>{if(b<today)return 1;if(a>today)return 0;return(daysBetween(a,today)+dayFrac())/(daysBetween(a,b)+1);};
+  /* pace colour: green on/above pace · amber 80-100% · red below · null = future */
+  const paceOf=(range)=>{
+    if(phase(range)==="future")return{ph:"future",c:null};
+    const s=rangeInfo(range);
+    if(s.expected<=0)return{ph:phase(range),c:"n"};
+    const ratio=s.mins/s.expected;
+    return{ph:phase(range),c:ratio>=1?"g":ratio>=0.8?"a":"r"};
+  };
+  const colOf=(c)=>c==="g"?GREEN:c==="a"?AMBER:c==="r"?RED:null;
   const ringEl=(frac)=>{const C=2*Math.PI*47;return(
     <svg viewBox="0 0 100 100" aria-hidden="true" style={{position:"absolute",inset:0,width:"100%",height:"100%",pointerEvents:"none",transform:"rotate(-90deg)"}}>
       <circle cx="50" cy="50" r="47" fill="none" stroke={T.bd} strokeWidth="3"/>
@@ -379,12 +371,13 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
     const days=b>=start?daysBetween(start,b)+1:0;
     const target=GOAL_MINS*days;
     const pct=target>0?Math.min(100,Math.round(s.mins/target*100)):0;
+    const pc=colOf(paceOf(range).c);
     return(<div style={{marginTop:14}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:12,fontWeight:800,marginBottom:5}}>
         <span style={{color:T.tx3}}>Focus</span>
-        <span style={{color:pct>=100?GREEN:T.tx}}>{pct}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(s.mins/60)} / {r1(target/60)}h</span></span>
+        <span style={{color:pc||T.tx}}>{pct}% <span style={{color:T.tx3,fontWeight:600}}>· {r1(s.mins/60)} / {r1(target/60)}h</span></span>
       </div>
-      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:GREEN,borderRadius:3,transition:"width .4s ease"}}/></div>
+      <div style={{height:6,background:T.bd2,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:pc||T.bd2,borderRadius:3,transition:"width .4s ease"}}/></div>
     </div>);};
 
   /* goals (3 round bullets) + notes */
@@ -405,9 +398,9 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
     </div>);
 
   /* averages: focus · gym · streak · sleep (sits above the notes) */
-  const statsBlock=(range)=>{const s=rangeInfo(range);
+  const statsBlock=(range)=>{const s=rangeInfo(range);const fc=colOf(paceOf(range).c)||T.tx;
     const cells=[
-      ["Focus",s.mins>0?`${r1(s.mins/60)}h`:"–",s.goal>0&&s.mins>=s.goal?GREEN:T.tx],
+      ["Focus",s.mins>0?`${r1(s.mins/60)}h`:"–",fc],
       ["Gym",s.gym>0?`${s.gym} days`:"–",T.tx],
       ["Streak",s.streak>0?`${s.streak} days`:"–",T.tx],
       ["Avg sleep",s.sleep>0?`${r1(s.sleep)}h`:"–",T.tx],
@@ -419,23 +412,24 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
       </div>))}
     </div>);};
 
-  /* one-line row of bubbles. past = filled · now = thick ring · future = greyed */
+  /* one-line row of bubbles. green / amber / red by pace · future = white, disabled */
   const bubbleRow=(items)=>{
     const n=items.length;
     const fs=n>=5?{l:11,n:16}:n===4?{l:12,n:20}:n===3?{l:13,n:24}:{l:15,n:46};
     const maxW=n>=5?110:n===4?150:n===3?170:220;
     return(<div style={{display:"flex",flexWrap:"nowrap",gap:8,justifyContent:"center",padding:"28px 0 4px"}}>
       {items.map(it=>{
-        const s=rangeInfo(it.range);const ph=phase(it.range);
-        const logged=s.mins>0;
-        const numC=ph==="future"?T.tx4:!logged?T.tx3:s.goal>0&&s.mins>=s.goal?GREEN:T.tx;
-        const look=ph==="future"?{border:`1.5px dashed ${T.bd2}`,background:"transparent",opacity:0.55}:ph==="now"?{border:`1.5px solid ${T.bd2}`,background:T.bg}:{border:`1.5px solid ${T.bd2}`,background:T.bgH};
+        const s=rangeInfo(it.range);const pc=paceOf(it.range);const future=pc.ph==="future";
+        const fill=colOf(pc.c);
+        const bg=future?"transparent":fill||T.bgH;
+        const fg=future?T.tx4:fill?(pc.c==="a"?AMBER_TX:"#fff"):T.tx3;
+        const look=future?{border:`1.5px dashed ${T.bd2}`,opacity:0.6}:{border:"none"};
         return(<div key={it.label} style={{position:"relative",flex:"0 0 auto",width:`calc((100% - ${8*(n-1)}px)/${n})`,maxWidth:maxW,aspectRatio:"1 / 1",minWidth:0}}>
-        <button className="fm-bub" onClick={it.onClick} aria-label={`${it.label} ${ph}`} style={{...look,position:"absolute",inset:"5%",borderRadius:"50%",color:T.tx,fontFamily:F,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
-          <span style={{fontSize:fs.l,color:T.tx3,fontWeight:700}}>{it.label}</span>
-          <span style={{fontSize:fs.n,fontWeight:800,lineHeight:1.1,color:numC}}>{ph==="future"?"–":logged?r1(s.mins/60):"–"}</span>
-        </button>
-        {ringEl(elapsed(it.range))}
+          <button className="fm-bub" disabled={future} onClick={it.onClick} aria-label={`${it.label} ${future?"upcoming":""}`} style={{...look,background:bg,color:fg,position:"absolute",inset:"5%",borderRadius:"50%",fontFamily:F,cursor:future?"default":"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,padding:0,minWidth:0,boxSizing:"border-box"}}>
+            <span style={{fontSize:fs.l,fontWeight:700,opacity:0.85}}>{it.label}</span>
+            <span style={{fontSize:fs.n,fontWeight:800,lineHeight:1.1}}>{future?"–":s.mins>0?r1(s.mins/60):s.days>0?"0":"–"}</span>
+          </button>
+          {ringEl(elapsed(it.range))}
         </div>);})}
     </div>);};
 
@@ -478,14 +472,14 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
   if(idx>=1)crumbs.push({l:"Quarters",to:()=>go("quarters")});
   if(idx>=2)crumbs.push({l:`Q${q+1}`,to:()=>go("months")});
   if(idx>=3)crumbs.push({l:MONTHS[m],to:()=>go("weeks")});
-  if(idx>=4)crumbs.push({l:wLabel(y,m,wk),to:()=>go("days")});
+  if(idx>=4)crumbs.push({l:`W${wk+1}`,to:()=>go("days")});
   if(idx>=5)crumbs.push({l:new Date(nav.date+"T12:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric"}),to:()=>{}});
 
   return(<div style={{fontFamily:F,color:T.tx}}>
     <style>{`
       @keyframes fmPop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
       .fm-bub,.fm-day{animation:fmPop .25s ease-out;transition:transform .15s}
-      .fm-bub:hover{transform:scale(1.05)}
+      .fm-bub:hover:not(:disabled){transform:scale(1.05)}
       .fm-day:hover:not(:disabled){transform:scale(1.08)}
       @media (prefers-reduced-motion:reduce){.fm-bub,.fm-day{animation:none;transition:none}}
     `}</style>
@@ -523,7 +517,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
 
     {lvl==="weeks"&&(<>
       {title(MONTHS[m])}{focusBar(mR(y,m))}{goalsBlock(`m${y}-${pad(m+1)}`)}
-      {bubbleRow([...Array(weekCount(y,m)).keys()].map(i=>({label:wLabel(y,m,i),range:wR(y,m,i),onClick:()=>go("days",{w:i})})))}
+      {bubbleRow([...Array(weekCount(y,m)).keys()].map(i=>({label:`W${i+1}`,range:wR(y,m,i),onClick:()=>go("days",{w:i})})))}
       {statsBlock(mR(y,m))}
       {spendingBlock(y,m)}
       {noteBlock(`mn${y}-${pad(m+1)}`,"Monthly note","How did the month go?")}
@@ -539,7 +533,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
           if(!future&&date>=APP_START){
             if(mins===0){if(!isNow){bg=RED;fg="#fff";}}
             else if(info.isGreen(date)){bg=GREEN;fg="#fff";}
-            else{bg=T.tx;fg=T.bg;}
+            else{bg=AMBER;fg=AMBER_TX;}
           }
           const wd=new Date(y,m,d).toLocaleDateString("en-GB",{weekday:"short"});
           const ringFrac=future?0:isNow?dayFrac():1;
@@ -560,7 +554,7 @@ function Dashboard({sessions,setSessions,habits,habitLogs,sleepLogs,setSleepLogs
 
     {lvl==="day"&&(<DayScreen key={nav.date} date={nav.date} onGo={goDate} goalsEl={goalsBlock(`d${nav.date}`)}
       sessions={sessions} setSessions={setSessions} habits={habits} habitLogs={habitLogs}
-      sleepLogs={sleepLogs} setSleepLogs={setSleepLogs} gymLogs={gymLogs} setGymLogs={setGymLogs}
+      sleepLogs={sleepLogs} setSleepLogs={setSleepLogs}
       reflections={reflections} setReflections={setReflections}/>)}
   </div>);
 }
@@ -579,7 +573,6 @@ export default function App(){
   const[habits,setHabits]=useState([]);
   const[habitLogs,setHabitLogs]=useState([]);
   const[sleepLogs,setSleepLogs]=useState([]);
-  const[gymLogs,setGymLogs]=useState([]);
   const[spending,setSpending]=useState([]);
   const[reflections,setReflections]=useState({});
   const[goalMap,setGoalMap]=useState({});
@@ -595,8 +588,8 @@ export default function App(){
   useEffect(()=>{
     if(!user)return;
     (async()=>{
-      const[s,h,hl,sl,g,sp,rf,bg,pn]=await Promise.all([loadSessions(),loadHabits(),loadHabitLogs(),loadSleepLogs(),loadGymLogs(),loadSpending(),loadReflections(),loadBulletGoals(),loadPeriodNotes()]);
-      setSessions(s);setHabits(h);setHabitLogs(hl);setSleepLogs(sl);setGymLogs(g);setSpending(sp);setReflections(rf);setGoalMap(bg);setPeriodNotes(pn);setDataReady(true);
+      const[s,h,hl,sl,sp,rf,bg,pn]=await Promise.all([loadSessions(),loadHabits(),loadHabitLogs(),loadSleepLogs(),loadSpending(),loadReflections(),loadBulletGoals(),loadPeriodNotes()]);
+      setSessions(s);setHabits(h);setHabitLogs(hl);setSleepLogs(sl);setSpending(sp);setReflections(rf);setGoalMap(bg);setPeriodNotes(pn);setDataReady(true);
     })();
   },[user]);
 
@@ -612,6 +605,8 @@ export default function App(){
     return s;
   })();
 
+  const streakState=streak>0?(dayInfo.isGreen(todayStr())?"green":"amber"):(sessions.length>0?"red":"none");
+
   useEffect(()=>{if(locked){setMenuOpen(false);setManageHabits(false);}},[locked]);
 
   const prevLocked=useRef(locked);
@@ -625,7 +620,7 @@ export default function App(){
   return(
     <ThemeContext.Provider value={T}>
       <div style={{minHeight:"100vh",background:T.bg,color:T.tx,paddingTop:56,paddingBottom:40,fontFamily:F}}>
-        <TopNavBar sessions={sessions} streak={streak} onMenuClick={()=>{if(!locked)setMenuOpen(true);}} locked={locked}/>
+        <TopNavBar sessions={sessions} streak={streak} streakState={streakState} onMenuClick={()=>{if(!locked)setMenuOpen(true);}} locked={locked}/>
         {!locked&&(<SettingsPanel open={menuOpen} onClose={()=>setMenuOpen(false)} onLogout={handleLogout} isDark={isDark} onToggleTheme={toggleTheme} onManageHabits={()=>setManageHabits(true)} onExport={()=>exportToExcel(sessions,reflections)} canExport={sessions.length>0}/>)}
         <div style={{maxWidth:760,margin:"0 auto",padding:"20px 16px"}}>
           {locked&&(<HabitsPage habits={habits} setHabits={setHabits} habitLogs={habitLogs} setHabitLogs={setHabitLogs} locked={true}/>)}
@@ -635,7 +630,7 @@ export default function App(){
           </>)}
           {!locked&&!manageHabits&&(<Dashboard
             sessions={sessions} setSessions={setSessions} habits={habits} habitLogs={habitLogs} setHabitLogs={setHabitLogs}
-            sleepLogs={sleepLogs} setSleepLogs={setSleepLogs} gymLogs={gymLogs} setGymLogs={setGymLogs}
+            sleepLogs={sleepLogs} setSleepLogs={setSleepLogs}
             spending={spending} setSpending={setSpending} reflections={reflections} setReflections={setReflections}
             goalMap={goalMap} setGoalMap={setGoalMap} periodNotes={periodNotes} setPeriodNotes={setPeriodNotes}/>)}
         </div>
